@@ -98,4 +98,46 @@ expect "a pull request opened with no draft says none were declared" "$out" "no 
 touch "$dir/unwatched"
 expect_empty "but not in a repository Packrat does not verify" "$(run PostToolUse "$open --fill" 'https://github.com/acme/shop/pull/484')"
 
+api="gh ""api"
+setup
+git -C "$dir" remote add origin https://github.com/acme/shop.git
+git -C "$dir" checkout -q -b main
+post="$api repos/acme/shop/pulls -f title='Cache the total' -f head='cart-cache' -f base=main -f body='Follows https://github.com/acme/shop/pull/480'"
+out=$(run PreToolUse "git push -u origin cart-cache && $post")
+expect "gh api's POST to pulls wants a draft" "$out" '"permissionDecision": "deny"'
+expect "for the head branch, not the one checked out" "$out" "$draft"
+draft_is '[{"title": "Faster", "claim": "p95", "sql": "SELECT 1 AS seen", "pass_when": "seen > 0"}]'
+expect_empty "and an accepted draft lets it through" "$(run PreToolUse "$post")"
+answer='{"number": 485, "html_url": "https://github.com/acme/shop/pull/485", "body": "Follows https://github.com/acme/shop/pull/480", "head": {"ref": "cart-cache"}}'
+out=$(run PostToolUse "$post" "$answer")
+expect "the draft is declared under the number gh api answered" "$(cat "$dir/asked")" "pr checks set https://github.com/acme/shop/pull/485 --file $draft"
+expect "not a pull request the description links" "$out" "Packrat: Declared for pr checks set https://github.com/acme/shop/pull/485"
+expect_empty "{owner}/{repo} is this repository" "$(run PreToolUse "$api repos/{owner}/{repo}/pulls -f head=cart-cache -f base=main")"
+expect "head names a branch after owner:" "$(run PreToolUse "$api -X POST repos/acme/shop/pulls -f head=acme:heading")" "$dir/.git/packrat/checks/heading.json"
+
+setup
+git -C "$dir" remote add origin https://github.com/acme/shop.git
+expect_empty "listing pull requests is not opening one" "$(run PreToolUse "$api repos/acme/shop/pulls")"
+expect_empty "nor is a GET with fields" "$(run PreToolUse "$api -X GET repos/acme/shop/pulls -f state=open")"
+expect_empty "nor a comment on one" "$(run PreToolUse "$api repos/acme/shop/pulls/485/comments -f body=hi")"
+expect_empty "nor one opened in another repository" "$(run PreToolUse "$api repos/acme/elsewhere/pulls -f head=cart-cache")"
+expect_empty "and none of them asked Packrat" "$(cat "$dir/asked" 2>/dev/null)"
+
+mcp() { jq -n --arg e "$1" --arg t "$2" --arg d "$dir" --argjson i "$3" --arg out "${4:-}" '{hook_event_name: $e, tool_name: $t, cwd: $d, tool_input: $i, tool_response: [{type: "text", text: $out}]}' | PACKRAT_HOOK_CLI="$cli" PACKRAT_HOOK_GH="$gh" "$hook"; }
+create=mcp__github__create_pull_request
+opens='{"owner": "acme", "repo": "shop", "title": "Cache", "head": "cart-cache", "base": "main"}'
+setup
+git -C "$dir" remote add origin https://github.com/acme/shop.git
+git -C "$dir" checkout -q -b main
+out=$(mcp PreToolUse $create "$opens")
+expect "the MCP tool wants a draft" "$out" '"permissionDecision": "deny"'
+expect "for its head branch" "$out" "$draft"
+draft_is '[{"title": "Faster", "claim": "p95", "sql": "SELECT 1 AS seen", "pass_when": "seen > 0"}]'
+expect_empty "and an accepted draft lets it through" "$(mcp PreToolUse $create "$opens")"
+out=$(mcp PostToolUse $create "$opens" '{"id": 9, "url": "https://github.com/acme/shop/pull/486"}')
+expect "the draft is declared under the number the tool answered" "$(cat "$dir/asked")" "pr checks set https://github.com/acme/shop/pull/486 --file $draft"
+expect "and Claude hears it" "$out" "Packrat: Declared for"
+expect_empty "another repository is let through" "$(mcp PreToolUse $create '{"owner": "acme", "repo": "elsewhere", "head": "x"}')"
+expect_empty "and so is another tool of the server" "$(mcp PreToolUse mcp__github__create_issue '{"owner": "acme", "repo": "shop"}')"
+
 [ "$failures" -eq 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }

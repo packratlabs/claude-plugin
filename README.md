@@ -3,7 +3,7 @@
 [Packrat](https://packrat.sh) checks every pull request Claude opens in production and tells you which
 aren't working. When one falls short, it opens an issue for Claude to follow up on.
 
-1. **Claude opens a pull request with checks.** Before Claude runs `gh pr create`, it declares the pull
+1. **Claude opens a pull request with checks.** Before Claude opens a pull request, it declares the pull
    request's checks: what the change should do in production, such as a page getting faster or a job
    writing its rows, and when to look. If a check needs telemetry your app doesn't send yet, Claude
    adds it in the same pull request.
@@ -80,14 +80,18 @@ Claude uses the plugin when your request is about production. You don't need to 
 
 ## Pull request checks
 
-The plugin changes one thing about how Claude works: before `gh pr create`, Claude drafts the checks for
-the branch. Each check says what the change should do in production, the telemetry SQL that shows it, and when to
+The plugin changes one thing about how Claude works: before it opens a pull request, Claude drafts the
+checks for the branch. Each check says what the change should do in production, the telemetry SQL that shows it, and when to
 look. The `packrat:checks` skill tells Claude how to write them.
 
-- **Before `gh pr create`**, the plugin asks Packrat to validate the draft. If there is no draft, or
+The plugin sees a pull request opened with `gh pr create`, with `gh api` posting to
+`repos/<owner>/<repo>/pulls` (how a Claude Code cloud session opens one, since its `gh` cannot use GitHub's
+GraphQL API), or with a GitHub MCP server's `create_pull_request` tool.
+
+- **Before the pull request opens**, the plugin asks Packrat to validate the draft. If there is no draft, or
   Packrat refuses it, the plugin stops the command and tells Claude what to fix. A change production
   cannot show, such as one to tests or docs, is declared with a reason instead of checks.
-- **After `gh pr create`**, the plugin declares the checks under the new pull request's number. They wait
+- **After it opens**, the plugin declares the checks under the new pull request's number. They wait
   for the deploy that ships it, then run against production until each one passes, fails or runs out of
   time.
 
@@ -167,8 +171,9 @@ access and can change between releases.
   does not read the key itself. In CI, set `PACKRAT_API_KEY` instead.
 - **What reaches Packrat.** The plugin talks to Packrat only through the CLI: the queries Claude runs, the
   checks it drafts and the pages it reads.
-- **Hooks.** On each Bash command, the plugin looks for `gh pr create` and lets every other command
-  through untouched. At the start of a session, it asks GitHub at most once a day whether a newer version
+- **Hooks.** On each Bash command, the plugin looks for `gh pr create` or a `gh api` call that opens a pull
+  request, and on each call of a GitHub MCP server's `create_pull_request`. It lets everything else through
+  untouched. At the start of a session, it asks GitHub at most once a day whether a newer version
   is out.
 
 ## Updates
