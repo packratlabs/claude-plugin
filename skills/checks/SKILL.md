@@ -1,13 +1,14 @@
 ---
 name: checks
-description: Draft the checks Packrat runs in production after a pull request deploys. Use before you open a pull request (gh pr create), or when the plugin's hook asks for a checks draft.
+description: Draft the checks Packrat runs in production after a pull request deploys. Use before you open a pull request (gh pr create, gh api repos/<owner>/<repo>/pulls, or a GitHub MCP create_pull_request), or when the plugin's hook asks for a checks draft.
 ---
 
 # Pull request checks
 
 After a pull request deploys, Packrat runs its checks against production data and reports whether the change
 did what it was for. You draft the checks once, before you open the pull request. The plugin's hook validates the
-draft before `gh pr create` runs, and declares it under the pull request's number once `gh pr create` prints it.
+draft before the pull request opens, and declares it under the pull request's number once it has one. It sees
+`gh pr create`, `gh api` posting to `repos/<owner>/<repo>/pulls`, and a GitHub MCP server's `create_pull_request`.
 The checks are not part of the pull request's description.
 
 A check is a rule: SQL that returns one row, and conditions over that row. From the moment the deploy goes live,
@@ -18,7 +19,7 @@ check can pass minutes after the deploy.
 
 Write the draft to `$(git rev-parse --path-format=absolute --git-common-dir)/packrat/checks/<branch>.json`,
 where `<branch>` is `git branch --show-current`. The file is inside `.git`, so it is never committed.
-Create the directory if it does not exist. When the hook stops `gh pr create`, it names the exact path.
+Create the directory if it does not exist. When the hook stops the pull request, it names the exact path.
 
 In a git worktree, your file tools cannot write to that directory, because it is outside the worktree. Write
 the draft to a file inside the worktree or your scratch space, then let the CLI keep it:

@@ -1,38 +1,80 @@
 #!/usr/bin/env bash
-# Declares the checks of a pull request Claude opens with gh pr create. Before the command runs, the branch's
-# draft must exist and the API must accept it (a dry run); after it, the draft is sent under the new number.
-# A repository Packrat does not verify, and a Packrat that cannot be reached, never stop a pull request.
+# Declares the checks of a pull request Claude opens: with gh pr create; with gh api's POST to repos/<owner>/<repo>/pulls,
+# which is how a cloud session opens one, since its gh has no GraphQL; or with a GitHub MCP server's create_pull_request.
+# Before it opens, the branch's draft must exist and the API must accept it (a dry run); after, the draft is sent under
+# the new number. A repository Packrat does not verify, and a Packrat that cannot be reached, never stop a pull request.
 set -uo pipefail
 
 input=$(cat)
 event=$(jq -r '.hook_event_name // ""' <<<"$input")
+tool=$(jq -r '.tool_name // "Bash"' <<<"$input")
 command=$(jq -r '.tool_input.command // ""' <<<"$input")
 cwd=$(jq -r '.cwd // ""' <<<"$input")
 
-# gh pr create as a command of its own, not words inside a commit message or a heredoc.
+[ -n "$cwd" ] && cd "$cwd" 2>/dev/null
+
+# Whether origin is owner/repo, which a pull request opened in another repository is not.
+origin_is() {
+  local origin named
+  origin=$(git remote get-url origin 2>/dev/null | tr '[:upper:]' '[:lower:]' | sed -E 's/\.git$//')
+  named=$(tr '[:upper:]' '[:lower:]' <<<"$1" | sed -E 's/\.git$//')
+  [[ "$origin" == *"/$named" || "$origin" == *":$named" ]]
+}
+
+# gh pr create or gh api as a command of its own, not words inside a commit message or a heredoc.
 nl=$'\n'
 create="(^|[;&|(${nl}])[[:space:]]*gh[[:space:]]+pr[[:space:]]+create([[:space:]]|\$)"
+api="(^|[;&|(${nl}])[[:space:]]*gh[[:space:]]+api[[:space:]]"
+pulls="(^|[[:space:]])['\"]?/?repos/([^/[:space:]'\"]+/[^/[:space:]'\"]+)/pulls['\"]?([[:space:]]|\$)"
+field="(^|[[:space:]])(-f|-F|--field|--raw-field|--input)([=[:space:]])"
+method="(^|[[:space:]])(-X|--method)[=[:space:]]*['\"]?([A-Za-z]+)"
 web='[[:space:]](--web|-w)([[:space:]]|$)'
-[[ "$command" =~ $create ]] || exit 0
-[[ "$command" =~ $web ]] && exit 0
 
-[ -n "$cwd" ] && cd "$cwd" 2>/dev/null
-# gh runs where the last cd before it leaves the shell, which is another checkout when Claude opens a pull request
-# in a repository beside the session's.
-before=$(tr '\n' ';' <<<"$command" | sed -E 's/gh[[:space:]]+pr[[:space:]]+create.*//')
-moved=$(grep -oE "(^|[;&|(])[[:space:]]*cd[[:space:]]+[^;&|)[:space:]]+" <<<"$before" | tail -1 | sed -E "s/^[;&|([:space:]]*cd[[:space:]]+//; s/^[\"']//; s/[\"']\$//")
-[ -n "$moved" ] && { cd "${moved/#\~/$HOME}" 2>/dev/null || exit 0; }
-common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 0
-# A pull request opened in another repository with -R has no branch or draft here.
-named=$(grep -oE "(^|[[:space:]])(-R|--repo)[=[:space:]]+[^[:space:]]+" <<<"$command" | tail -1 | sed -E 's/^[[:space:]]*(-R|--repo)[=[:space:]]+//; s/\.git$//' | tr '[:upper:]' '[:lower:]')
-if [ -n "$named" ]; then
-  origin=$(git remote get-url origin 2>/dev/null | tr '[:upper:]' '[:lower:]' | sed -E 's/\.git$//')
-  [[ "$origin" == *"/$named" || "$origin" == *":$named" ]] || exit 0
+head=""
+if [[ "$tool" == mcp__* ]]; then
+  [[ "$tool" == *__create_pull_request ]] || exit 0
+  named="$(jq -r '.tool_input.owner // empty' <<<"$input")/$(jq -r '.tool_input.repo // empty' <<<"$input")"
+  [ "$named" != / ] && { origin_is "$named" || exit 0; }
+  head=$(jq -r '.tool_input.head // empty' <<<"$input")
+elif [[ "$command" =~ $create ]]; then
+  [[ "$command" =~ $web ]] && exit 0
+  opener="gh[[:space:]]+pr[[:space:]]+create"
+  # A pull request opened in another repository with -R has no branch or draft here.
+  named=$(grep -oE "(^|[[:space:]])(-R|--repo)[=[:space:]]+[^[:space:]]+" <<<"$command" | tail -1 | sed -E 's/^[[:space:]]*(-R|--repo)[=[:space:]]+//')
+elif [[ "$command" =~ $api && "$command" =~ $pulls ]]; then
+  named=${BASH_REMATCH[2]}
+  # Only a POST opens one: gh api sends one when given fields, unless told another method.
+  if [[ "$command" =~ $method ]]; then
+    [ "$(tr '[:lower:]' '[:upper:]' <<<"${BASH_REMATCH[3]}")" = POST ] || exit 0
+  else
+    [[ "$command" =~ $field ]] || exit 0
+  fi
+  opener="gh[[:space:]]+api[[:space:]]"
+  # gh fills in {owner} and {repo} from the checkout it runs in.
+  [ "$named" = "{owner}/{repo}" ] && named=""
+  head=$(grep -oE "(-f|-F|--field|--raw-field)[=[:space:]]+['\"]?head=['\"]?[^[:space:]'\"]+" <<<"$command" | tail -1 | sed -E "s/.*head=['\"]?//")
+else
+  exit 0
 fi
-branch=$(git branch --show-current 2>/dev/null)
-# The hook runs before the command, so a branch the command makes before gh is the one the pull request comes from.
-made=$(grep -oE "(^|[;&|(])[[:space:]]*git[[:space:]]+(checkout[[:space:]]+-[bB]|switch[[:space:]]+(-[cC]|--create))[[:space:]]+[^;&|)[:space:]]+" <<<"$before" | tail -1 | awk '{print $NF}' | sed -E "s/^[\"']//; s/[\"']\$//")
-[ -n "$made" ] && branch=$made
+head=${head##*:}
+
+if [ "$tool" = Bash ]; then
+  # gh runs where the last cd before it leaves the shell, which is another checkout when Claude opens a pull request
+  # in a repository beside the session's.
+  before=$(tr '\n' ';' <<<"$command" | sed -E "s/${opener}.*//")
+  moved=$(grep -oE "(^|[;&|(])[[:space:]]*cd[[:space:]]+[^;&|)[:space:]]+" <<<"$before" | tail -1 | sed -E "s/^[;&|([:space:]]*cd[[:space:]]+//; s/^[\"']//; s/[\"']\$//")
+  [ -n "$moved" ] && { cd "${moved/#\~/$HOME}" 2>/dev/null || exit 0; }
+fi
+common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 0
+[ -n "${named:-}" ] && { origin_is "$named" || exit 0; }
+
+branch=$head
+if [ -z "$branch" ]; then
+  branch=$(git branch --show-current 2>/dev/null)
+  # The hook runs before the command, so a branch the command makes before gh is the one the pull request comes from.
+  made=$(grep -oE "(^|[;&|(])[[:space:]]*git[[:space:]]+(checkout[[:space:]]+-[bB]|switch[[:space:]]+(-[cC]|--create))[[:space:]]+[^;&|)[:space:]]+" <<<"${before:-}" | tail -1 | awk '{print $NF}' | sed -E "s/^[\"']//; s/[\"']\$//")
+  [ -n "$made" ] && branch=$made
+fi
 [ -n "$branch" ] || [ "$event" = "PostToolUse" ] || exit 0
 draft="$common/packrat/checks/$branch.json"
 packrat="${PACKRAT_HOOK_CLI:-${CLAUDE_PLUGIN_ROOT:-$(dirname "$0")/..}/bin/packrat}"
@@ -57,20 +99,27 @@ if [ "$event" = "PreToolUse" ]; then
     *)
       # A draft the API refused says what to fix; anything else (signed out, offline) lets the pull request through.
       [[ "$answer" == *"answered 422"* ]] && deny "Packrat refused the checks in $draft: ${answer#*answered 422: }
-Fix the draft (see the packrat:checks skill), then run gh pr create again."
+Fix the draft (see the packrat:checks skill), then open the pull request again."
       exit 0 ;;
   esac
   [ -f "$draft" ] && exit 0
-  deny "Packrat verifies this repository, and this branch has no checks drafted. Before opening the pull request, write $draft: $shape. Draft them from the whole diff (see the packrat:checks skill). If production records nothing that would show a result, add that instrumentation first, such as an OpenTelemetry span attribute, and commit it. Create the directory if needed, then run gh pr create again. The plugin declares the checks once the pull request has a number."
+  deny "Packrat verifies this repository, and this branch has no checks drafted. Before opening the pull request, write $draft: $shape. Draft them from the whole diff (see the packrat:checks skill). If production records nothing that would show a result, add that instrumentation first, such as an OpenTelemetry span attribute, and commit it. Create the directory if needed, then open the pull request again. The plugin declares the checks once the pull request has a number."
 fi
 
 [ "$event" = "PostToolUse" ] || exit 0
-url=$(jq -r '.tool_response | tostring' <<<"$input" | grep -oE 'https://github\.com/[^/[:space:]"]+/[^/[:space:]"]+/pull/[0-9]+' | tail -1)
+# The pull request's own URL is a whole value in what gh api and an MCP server answer, where the description may link
+# other pull requests; gh pr create prints it alone.
+url=$(jq -r '[.tool_response | (.., (.. | strings | fromjson? | ..)) | strings | gsub("^\\s+|\\s+$"; "")
+  | select(test("^https://github\\.com/[^/]+/[^/]+/pull/[0-9]+$"))] | first // empty' <<<"$input" 2>/dev/null)
+[ -n "$url" ] || url=$(jq -r '.tool_response | tostring' <<<"$input" | grep -oE 'https://github\.com/[^/[:space:]"]+/[^/[:space:]"]+/pull/[0-9]+' | tail -1)
 [ -n "$url" ] || exit 0
-# The same command may have left the branch (gh pr merge, git checkout main) before this runs, so the pull request
-# names the branch whose draft it declares.
-head=$("${PACKRAT_HOOK_GH:-gh}" pr view "$url" --json headRefName -q .headRefName 2>/dev/null)
-[ -n "$head" ] && draft="$common/packrat/checks/$head.json"
+if [ -z "$head" ]; then
+  # The same command may have left the branch (gh pr merge, git checkout main) before this runs, so the pull request
+  # names the branch whose draft it declares. REST, because a cloud session's gh has no GraphQL.
+  number=${url##*/}; path=${url#https://github.com/}; path=${path%/pull/*}
+  head=$("${PACKRAT_HOOK_GH:-gh}" api "repos/$path/pulls/$number" -q .head.ref 2>/dev/null)
+  [ -n "$head" ] && draft="$common/packrat/checks/$head.json"
+fi
 if [ ! -f "$draft" ]; then
   # Said only for a repository Packrat verifies, and never when Packrat cannot be asked.
   echo '{"none": "probe"}' | "$packrat" pr checks set --dry-run --file - >/dev/null 2>&1 || exit 0
