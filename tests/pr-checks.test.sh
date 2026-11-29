@@ -113,6 +113,11 @@ out=$(run PostToolUse "$post" "$answer")
 expect "the draft is declared under the number gh api answered" "$(cat "$dir/asked")" "pr checks set https://github.com/acme/shop/pull/485 --file $draft"
 expect "not a pull request the description links" "$out" "Packrat: Declared for pr checks set https://github.com/acme/shop/pull/485"
 expect_empty "{owner}/{repo} is this repository" "$(run PreToolUse "$api repos/{owner}/{repo}/pulls -f head=cart-cache -f base=main")"
+git -C "$dir" symbolic-ref HEAD refs/heads/heading
+unexpanded="$api repos/acme/shop/pulls -f head=\"\$B\" -f base=main"
+out=$(run PreToolUse "$unexpanded")
+expect "a head in a shell variable is the branch checked out" "$out" "$dir/.git/packrat/checks/heading.json"
+git -C "$dir" symbolic-ref HEAD refs/heads/main
 expect "head names a branch after owner:" "$(run PreToolUse "$api -X POST repos/acme/shop/pulls -f head=acme:heading")" "$dir/.git/packrat/checks/heading.json"
 
 setup
