@@ -53,6 +53,8 @@ elif [[ "$command" =~ $api && "$command" =~ $pulls ]]; then
   # gh fills in {owner} and {repo} from the checkout it runs in.
   [ "$named" = "{owner}/{repo}" ] && named=""
   head=$(grep -oE "(-f|-F|--field|--raw-field)[=[:space:]]+['\"]?head=['\"]?[^[:space:]'\"]+" <<<"$command" | tail -1 | sed -E "s/.*head=['\"]?//")
+  # A head the shell has yet to expand, such as head="$B", is the checked-out branch, or one the command makes first.
+  [[ "$head" == *'$'* || "$head" == *'`'* ]] && head=""
 else
   exit 0
 fi
