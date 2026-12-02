@@ -589,3 +589,45 @@ test('a pr show that throws keeps the row it drew last, and the next poll reads 
   expect(reads).toBe(before + 2)
   expect(JSON.stringify(await pane.drawn())).not.toContain('packrat pr show 572')
 })
+
+test('a gh pr list that fails is retried quietly, and once the list is two minutes old the pane names the command and says how old', async ($, on) => {
+  const clock = mock.clock(on, { now: deployedAt + 4 * 60 * 1000 })
+  mock.env(on, { HOME: '/home/dev' })
+  on('session.root', async () => ({ value: '/repo' }))
+  let stalls = false
+  on('process.run', async (_$, e) => {
+    const argv = e.argv.join(' ')
+    if (argv.startsWith('gh repo view')) return answer('a/b\n')
+    if (argv.startsWith('gh pr list')) {
+      if (stalls) throw new Error('aborted')
+      return answer(JSON.stringify(merged))
+    }
+    if (argv.endsWith('pr show 572 --json')) return answer(JSON.stringify(shown))
+    throw new Error(`unexpected ${argv}`)
+  })
+  on('ui.open', async () => placed)
+  on('ui.panes', async () => ({ value: [{ id: 'packrat', title: 'Packrat', isShown: true, isFocused: true, isPlaced: true }] }))
+
+  await $.command.run(typed())
+  await clock.settle()
+  const pane = await $.ui.mount({
+    plugin: 'packrat', surface: 'terminal', component: 'Pane', requestId: 'packrat',
+    props: { title: 'Packrat', isFocused: true, bodyColumns: 80, placement: 'dock' } as never,
+  })
+
+  stalls = true
+  await clock.advance(60 * 1000)
+  let drawn = JSON.stringify(await pane.drawn())
+  expect(drawn).toContain("Show the current month's pace")
+  expect(drawn).not.toContain('gh pr list')
+
+  await clock.advance(60 * 1000)
+  drawn = JSON.stringify(await pane.drawn())
+  expect(drawn).toContain("Show the current month's pace")
+  expect(drawn).toContain('. This list is from 2m ago; the pane tries again each minute.')
+  expect(drawn).toContain('"wrap":"wrap"')
+
+  stalls = false
+  await clock.advance(60 * 1000)
+  expect(JSON.stringify(await pane.drawn())).not.toContain('gh pr list')
+})
