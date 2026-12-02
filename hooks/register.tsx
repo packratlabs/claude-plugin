@@ -30,6 +30,7 @@ import {
   isClosed,
   issueLinkParts,
   shownVerdict,
+  stalled,
   issueMention,
   issueUrl,
   linkedIssueUrl,
@@ -200,7 +201,16 @@ async function refreshPulls($: Api) {
     const listed = await $.process.run(
       ['gh', 'pr', 'list', '--state', 'merged', '--limit', String(limit), '--json', 'number,title,url,mergedAt'],
       { cwd: root, timeoutMs: 30_000 },
-    )
+    ).catch(async (error: unknown) => {
+      // gh stalls now and then (a network hiccup, gh refreshing its token), so the next poll's read is the retry, and
+      // the pane says so only once the list it shows is two polls old.
+      const said = stalled('gh pr list', error)
+      const age = (await $.clock.now()) - checkedAt
+      if (checkedAt > 0 && age < 2 * POLL_MS) void log($, said)
+      else fail($, checkedAt > 0 ? `${said}. This list is from ${ago(age)} ago; the pane tries again each minute.` : said)
+      return null
+    })
+    if (listed === null) return
     if (listed.exitCode !== 0) {
       fail($, `gh pr list: ${listed.stderr.trim().split('\n')[0] ?? `exit ${listed.exitCode}`}`)
       return
@@ -499,7 +509,7 @@ export const register: Register = (on, options) => {
             ))}
             {prs.length === 0 && waiting.length === 0 && <Text dimColor>{isRefreshing ? 'Reading Packrat…' : 'No deployed pull requests yet.'}</Text>}
           </Text>
-          {lastError !== null && <Text color="error" wrap="truncate-end">{lastError}</Text>}
+          {lastError !== null && <Text color="error" wrap="wrap">{lastError}</Text>}
 
           <Box marginTop={1} />
           {waiting.map(pr => (
@@ -568,7 +578,7 @@ export const register: Register = (on, options) => {
             {issues !== null && listed.length === 0 && <Text dimColor>No unresolved issues.</Text>}
             {issues === null && <Text dimColor>{issuesError === null ? 'Reading Packrat…' : ''}</Text>}
           </Text>
-          {issuesError !== null && <Text color="error" wrap="truncate-end">{issuesError}</Text>}
+          {issuesError !== null && <Text color="error" wrap="wrap">{issuesError}</Text>}
 
           <Box marginTop={1} />
           {listed.map(issue => {

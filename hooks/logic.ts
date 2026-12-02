@@ -233,6 +233,12 @@ export function lastEvidence(check: Check) {
   return runs[runs.length - 1]?.evidence ?? null
 }
 
+// process.run's timeout reads `$.process.run(gh) aborted: still running after 30000ms`, which names no command.
+export function stalled(command: string, error: unknown) {
+  const ms = /still running after (\d+)ms/.exec(String(error))?.[1]
+  return ms ? `${command} did not finish in ${Number(ms) / 1000}s` : `${command}: ${String(error)}`
+}
+
 export function ago(ms: number) {
   const s = Math.max(0, Math.round(ms / 1000))
   if (s < 60) return `${s}s`

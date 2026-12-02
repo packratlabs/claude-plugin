@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { type Check, type Pr, checkGlyph, checkUrl, fixedBy, issueLinkParts, issueMention, shownVerdict, linkedIssueUrl, linkedPullUrl, checkName, checkWhen, counts, createdPull, waitingLine, progress, deployed, isSettled, wrap, rereadAfter, summary, toPr, verdict, verificationUrl } from '../hooks/logic'
+import { type Check, type Pr, checkGlyph, checkUrl, fixedBy, issueLinkParts, issueMention, shownVerdict, linkedIssueUrl, linkedPullUrl, checkName, checkWhen, counts, createdPull, waitingLine, progress, deployed, isSettled, wrap, rereadAfter, stalled, summary, toPr, verdict, verificationUrl } from '../hooks/logic'
 
 const check = (over: Partial<Check>): Check => ({
   id: 'chk_1', title: 'A check', what: 'what', due_at: '2026-11-06T12:00:00Z', closed_at: null,
@@ -183,4 +183,9 @@ test('Add to prompt inserts the bare ID at the cursor, spaced from the words bes
   expect(issueMention('SHOP-41', { text: 'fix ', cursor: 4 })).toEqual({ text: 'SHOP-41', mode: 'insert' })
   expect(issueMention('SHOP-41', { text: 'fix and SHOP-2', cursor: 8 })).toEqual({ text: 'SHOP-41 ', mode: 'insert' })
   expect(issueMention('SHOP-41', { text: 'fix and', cursor: 3 })).toEqual({ text: ' SHOP-41', mode: 'insert' })
+})
+
+test("a process.run timeout names the command and the seconds, and any other error keeps its own words", async () => {
+  expect(stalled('gh pr list', new Error('HooksError: packrat: $.process.run(gh) aborted: still running after 30000ms'))).toBe('gh pr list did not finish in 30s')
+  expect(stalled('gh pr list', new Error('spawn gh ENOENT'))).toBe('gh pr list: Error: spawn gh ENOENT')
 })
