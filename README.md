@@ -104,16 +104,16 @@ failed check opens an issue on Packrat.
 
 ## The loop
 
-A loop is a Claude Code session that works the pull requests that failed in production, so you don't have
-to. It takes one failed pull request at a time from Packrat's queue, finds out why its check failed, and
-ends it. Start one in a terminal tab of its own, in a worktree, so it never touches the checkout you work
+A loop is a Claude Code session that works the pull requests that failed in production, and the issues rated
+high or critical, so you don't have to. It takes one item at a time from Packrat's queue, finds out why it
+failed, and ends it. Start one in a terminal tab of its own, in a worktree, so it never touches the checkout you work
 in:
 
 ```sh
 claude --worktree packloop
 ```
 
-Then type `/packrat:loop`. To work specific pull requests and stop, name them: `/packrat:loop 482 490`.
+Then type `/packrat:loop`. To work specific items and stop, name them: `/packrat:loop 482 SHOP-52`.
 
 The loop ends each pull request one of five ways:
 
@@ -124,6 +124,10 @@ The loop ends each pull request one of five ways:
 | Excuse the check | The change did what it was for and the check's target was wrong. Packrat excuses the check, with Claude's reason, and works the verdict out again. |
 | Replace the check | The check measured the wrong thing. Packrat excuses it and runs the check Claude wrote in its place. |
 | Needs a person | Claude hands it back with what it found. |
+
+An issue ends the same ways, except that **Archive** takes the place of excusing a check: nothing is wrong,
+and Packrat archives the issue until it gets worse, with Claude's reason. A fix for an issue says
+`Fixes SHOP-52`, so its deploy resolves the issue.
 
 Claude never merges a pull request, and never runs migrations, a server or a deploy. When the queue is
 empty, the loop waits for the next pull request to fail. `packrat queue list` shows what waits.
@@ -137,7 +141,7 @@ Everything the loop does is in a log on your computer, at `.git/packrat/loop.log
                          The 4 s target assumed 32 query threads, and production ran at 8.
 ```
 
-The loop needs version 0.1.33 or later of the Packrat CLI. Run `packrat update` to get it.
+The loop needs version 0.1.33 or later of the Packrat CLI, and 0.1.57 or later to work issues. Run `packrat update` to get it.
 
 ## The PR Verifications pane
 
