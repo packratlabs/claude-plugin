@@ -148,6 +148,9 @@ export const RAT = [
   '   `-^-\'--.__.--\'~~~~~~~~~',
 ]
 
+// Awake, in a repository Packrat does not watch yet.
+export const AWAKE_RAT = RAT.map(line => line.replace('(-.-)', '(o.o)'))
+
 export const RAT_WIDTH = Math.max(...RAT.map(line => line.length))
 
 const SNORES: [number, string][][] = [

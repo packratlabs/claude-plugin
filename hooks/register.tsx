@@ -42,7 +42,7 @@ import {
   verifies,
   waitingLine,
 } from './logic'
-import { type Item, type QueueList, PULSE, RAT, RAT_WIDTH, attention, level, pullsToRead, pulseFrame, snore } from './attention'
+import { type Item, type QueueList, AWAKE_RAT, PULSE, RAT, RAT_WIDTH, attention, level, pullsToRead, pulseFrame, snore } from './attention'
 
 type Api = Parameters<Hook<'session.start'>>[0]
 
@@ -619,10 +619,20 @@ export const register: Register = (on, options) => {
       const otherLinks = (pr: Pr) =>
         pr.issues.filter(link => !link.check || !pr.checks.some(check => check.id === link.check)).map(link => linkLine(pr, link, '│ '))
 
+      const notWatching = ["Packrat isn't watching", 'this repository yet.']
+      const setUpBeside = width >= RAT_WIDTH + 4 + notWatching[0]!.length
       const setUp = (
-        <Box flexDirection="column">
-          <Text>Packrat is not set up for {repo} yet.</Text>
-          <Text dimColor>Ask Claude to set up Packrat in this app.</Text>
+        <Box flexDirection="column" marginTop={1}>
+          {width >= RAT_WIDTH && AWAKE_RAT.map((line, i) => (
+            <Text key={`awake-${i}`}>
+              <Text dimColor>{setUpBeside ? line.padEnd(RAT_WIDTH + 4) : line}</Text>
+              {setUpBeside && i >= 1 && i <= 2 && <Text>{notWatching[i - 1]}</Text>}
+            </Text>
+          ))}
+          {!setUpBeside && <Box marginTop={width >= RAT_WIDTH ? 1 : 0}><Text wrap="wrap">{notWatching.join(' ')}</Text></Box>}
+          <Box marginTop={1}>
+            <Button key="set-up" label="Set up Packrat" onPress={() => void $.prompt.fill({ text: 'Set up Packrat in this app', mode: 'replace' })} />
+          </Box>
         </Box>
       )
 
@@ -829,13 +839,15 @@ export const register: Register = (on, options) => {
           </Box>
           <Text dimColor>{'─'.repeat(width)}</Text>
           {tab === 'issues' ? issuesBody : tab === 'attention' ? attentionBody : pullsBody}
-          <Box marginTop={1} flexDirection="row" gap={1}>
-            <Button key="refresh" label="Refresh" hotkey="r" onPress={() => {
-              kept.clear()
-              void refreshShown($)
-            }} />
-            <Text dimColor>{isBusy ? 'checking…' : `checked ${shownAt > 0 ? ago(now - shownAt) : '–'} ago`}</Text>
-          </Box>
+          {!unconnected && (
+            <Box marginTop={1} flexDirection="row" gap={1}>
+              <Button key="refresh" label="Refresh" hotkey="r" onPress={() => {
+                kept.clear()
+                void refreshShown($)
+              }} />
+              <Text dimColor>{isBusy ? 'checking…' : `checked ${shownAt > 0 ? ago(now - shownAt) : '–'} ago`}</Text>
+            </Box>
+          )}
         </Box>
       )
     } catch (error) {
