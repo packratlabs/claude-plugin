@@ -43,7 +43,8 @@ Do these once.
 
 1. **Confirm you are in a worktree of your own.** Run `git rev-parse --absolute-git-dir` and
    `git rev-parse --path-format=absolute --git-common-dir`. If they print the same path, you are in the main
-   checkout: stop, and ask the user to start the loop with `claude --worktree packloop`, then `/packrat:loop`.
+   checkout: stop, and ask the user to start the loop in a terminal tab of its own with
+   `claude --worktree packloop "/packrat:loop"`.
    The loop never works in a checkout a human is using.
 2. **Set the worktree up.** Look for the repository's worktree setup step: a script such as
    `bin/worktree-setup`, or a step its `CLAUDE.md` names. Run it once. It gives the worktree its own test

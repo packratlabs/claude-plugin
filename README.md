@@ -112,10 +112,12 @@ failed, and ends it. Start one in a terminal tab of its own, in a worktree, so i
 in:
 
 ```sh
-claude --worktree packloop
+claude --worktree packloop "/packrat:loop"
 ```
 
-Then type `/packrat:loop`. To work specific items and stop, name them: `/packrat:loop 482 SHOP-52`.
+Leave the tab open. To work specific items and stop, name them: `/packrat:loop 482 SHOP-52`. While the loop runs,
+the pulse beside the prompt reads `packrat ↻` in every session of the repository, and the Inbox says what the loop is
+doing. With none running and something waiting, the Inbox gives the command that starts one.
 
 The loop ends each pull request one of five ways:
 

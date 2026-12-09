@@ -42,7 +42,7 @@ import {
   verifies,
   waitingLine,
 } from './logic'
-import { type Item, type QueueList, AWAKE_RAT, PULSE, RAT, RAT_WIDTH, UNPLUGGED_RAT, attention, isOffline, level, pullsToRead, pulseFrame, snore } from './attention'
+import { type Item, type LoopLine, type QueueList, AWAKE_RAT, PULSE, RAT, RAT_WIDTH, UNPLUGGED_RAT, attention, isOffline, level, loopLine, pullsToRead, pulseFrame, snore } from './attention'
 
 type Api = Parameters<Hook<'session.start'>>[0]
 
@@ -80,6 +80,8 @@ const WATCH_MS = 5 * 60_000
 const ATTENTION_ISSUES = 100
 const LOOP_READS = 15
 let items: Item[] | null = null
+// What the Inbox says of the loop that works the queue (loopLine), read with the Inbox.
+let loopShown: LoopLine | null = null
 let attentionAt = 0
 let attentionError: string | null = null
 let isReadingAttention = false
@@ -353,6 +355,7 @@ async function refreshAttention($: Api) {
       if (viewed.exitCode === 0 && viewed.stdout.trim() !== 'OPEN') closedFixes.add(Number(fix))
     }
     items = attention({ issues: list.issues, queue, pulls, closedFixes, service: list.app.split('/')[0] ?? list.app, now: await $.clock.now() })
+    loopShown = queue && loopLine(queue.loop, queue.waiting?.length ?? 0, await $.clock.now())
     attentionError = null
     attentionAt = await $.clock.now()
   } catch (error) {
@@ -519,7 +522,7 @@ export const register: Register = (on, options) => {
   })
 
   // The pulse: green and still when nothing needs you, amber and breathing when something does, red and quicker for a
-  // critical issue. Nothing at all in a repository Packrat does not read.
+  // critical issue, with ↻ after the name while a loop works the queue. Nothing at all in a repository Packrat does not read.
   on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
     if (items === null || unconnected) return next(e)
     const state = level(items)
@@ -529,7 +532,8 @@ export const register: Register = (on, options) => {
     const elements = $.ui.resolve(e)
     if (!('Client' in elements)) return next(e)
     const { Client } = elements
-    const label = room >= 'packrat'.length + 2 ? 'packrat' : ''
+    const name = loopShown?.running ? 'packrat ↻' : 'packrat'
+    const label = room >= name.length + 2 ? name : room >= 'packrat'.length + 2 ? 'packrat' : ''
     const props = { glyph: pulseFrame(state, await $.clock.now()), label, tone: pulse.tone }
     return <Client key="pulse" module="./pulse.tsx" props={props} width={label ? label.length + 2 : 1} height={1} />
   })
@@ -827,6 +831,22 @@ export const register: Register = (on, options) => {
       const watched = prs.filter(pr => verdict(pr.state) === 'pending').length
       const watchingLine = watched > 0 ? `Watching ${watched} pull request${watched === 1 ? '' : 's'}.` : 'Packrat is watching.'
       const besideRat = width >= RAT_WIDTH + 4 + Math.max('All clear.'.length, watchingLine.length)
+      // A running loop is said with the sleeping rat when all is clear, and otherwise under a rule below what needs you,
+      // which is the only place that says how to start one.
+      const loopText = loopShown && (loopShown.running ? `↻ ${loopShown.text}` : loopShown.text)
+      const loopWithRat = items?.length === 0 && loopShown?.running === true
+      // Beside the rat, folded to the column it leaves, from the rat's last row down.
+      const loopBeside = loopWithRat && besideRat && loopShown
+        ? wrap(loopShown.text, width - RAT_WIDTH - 6).map((line, i) => `${i === 0 ? '↻' : ' '} ${line}`)
+        : []
+      const ratRows = [...RAT, ...Array<string>(Math.max(0, 3 + loopBeside.length - RAT.length)).fill('')]
+      const loopFooter = loopShown && !loopWithRat && (
+        <Box flexDirection="column" marginTop={items?.length === 0 ? 1 : 0}>
+          <Text dimColor>{'─'.repeat(width)}</Text>
+          <Text dimColor wrap="wrap">{loopText}</Text>
+          {loopShown.command && <Box marginTop={1} marginLeft={2}><Text>{loopShown.command}</Text></Box>}
+        </Box>
+      )
       const attentionBody = unconnected ? setUp : (
         <Box flexDirection="column">
           {attentionError !== null && problem(attentionError)}
@@ -835,23 +855,26 @@ export const register: Register = (on, options) => {
             <Box flexDirection="column" marginTop={1}>
               {/* Beside the rat when the pane is wide enough, under it when not, and alone when even the rat does not fit. */}
               {width >= RAT_WIDTH && snore(now).map((row, i) => <Text key={`snore-${i}`} color="suggestion" dimColor>{row || ' '}</Text>)}
-              {width >= RAT_WIDTH && RAT.map((line, i) => (
+              {width >= RAT_WIDTH && (besideRat ? ratRows : RAT).map((line, i) => (
                 <Text key={`rat-${i}`}>
                   <Text dimColor>{besideRat ? line.padEnd(RAT_WIDTH + 4) : line}</Text>
                   {besideRat && i === 1 && <Text bold>All clear.</Text>}
                   {besideRat && i === 2 && <Text dimColor>{watchingLine}</Text>}
+                  {besideRat && i >= 3 && loopBeside[i - 3] && <Text dimColor>{loopBeside[i - 3]}</Text>}
                 </Text>
               ))}
               {!besideRat && (
                 <Box flexDirection="column" marginTop={width >= RAT_WIDTH ? 1 : 0}>
                   <Text bold>All clear.</Text>
                   <Text dimColor wrap="wrap">{watchingLine}</Text>
+                  {loopWithRat && <Text dimColor wrap="wrap">{loopText}</Text>}
                 </Box>
               )}
             </Box>
           )}
           {items !== null && items.length > 0 && <Box marginTop={1} />}
           {items?.map(itemBlock)}
+          {items !== null && loopFooter}
         </Box>
       )
 
