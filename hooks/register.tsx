@@ -362,6 +362,23 @@ async function refreshAttention($: Api) {
   }
 }
 
+// Not now, as the mails' button: the person's own priority, low, for the whole org. The row leaves at once and comes
+// back with the error if Packrat refused; otherwise the Inbox is read again so the pulse follows.
+async function notNow($: Api, item: Item) {
+  if (item.issue === null || watchedApp === null || items === null) return
+  const before = items
+  items = items.filter(each => each.key !== item.key)
+  $.ui.invalidate('ui.render')
+  const ran = await run($, [cli, 'issues', 'priority', item.issue, 'low', '--app', watchedApp.app])
+  if (ran.exitCode === 0) return void (await refreshAttention($))
+  items = before
+  attentionError = /specify only flags/.test(ran.stderr)
+    ? 'Not now needs packrat 0.1.60 or later. Run packrat update.'
+    : `packrat issues priority: ${ran.stderr.trim().split('\n')[0] ?? `exit ${ran.exitCode}`}`
+  void log($, attentionError)
+  $.ui.invalidate('ui.render')
+}
+
 // Started with the session, so the pulse is there before anyone opens the pane. A directory that is not a repository
 // Packrat reads asks one question of gh and one of Packrat, and draws no pulse.
 async function watch($: Api) {
@@ -773,8 +790,9 @@ export const register: Register = (on, options) => {
             <Box flexDirection="row" gap={1}>
               <Text dimColor>└</Text>
               {item.kind === 'fix' && item.fix !== null && <Button key={`review-${item.key}`} label={`Review #${item.fix}`} onPress={() => openPr(`https://github.com/${repo}/pull/${item.fix}`)} />}
-              {item.kind === 'decision' && item.paste && <Button key={`talk-${item.key}`} label="Talk it through" onPress={() => fill(item.paste!)} />}
+              {item.kind === 'decision' && item.paste && <Button key={`add-${item.key}`} label="Add to prompt" onPress={() => fill(item.paste!)} />}
               {(item.kind === 'pull' || item.kind === 'issue') && item.paste && <Button key={`fixit-${item.key}`} label="Fix with Claude" onPress={() => fill(item.paste!)} />}
+              {item.kind !== 'fix' && item.issue && <Button key={`not-now-${item.key}`} label="Not now" dimColor onPress={() => void notNow($, item)} />}
               {view && <Button key={`view-${item.key}`} label="View" dimColor onPress={() => openPr(view)} />}
             </Box>
           </Box>
