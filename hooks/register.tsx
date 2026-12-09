@@ -42,7 +42,7 @@ import {
   verifies,
   waitingLine,
 } from './logic'
-import { type Item, type QueueList, AWAKE_RAT, PULSE, RAT, RAT_WIDTH, attention, level, pullsToRead, pulseFrame, snore } from './attention'
+import { type Item, type QueueList, AWAKE_RAT, PULSE, RAT, RAT_WIDTH, UNPLUGGED_RAT, attention, isOffline, level, pullsToRead, pulseFrame, snore } from './attention'
 
 type Api = Parameters<Hook<'session.start'>>[0]
 
@@ -121,6 +121,8 @@ async function log($: Api, line: string) {
     // A log that cannot be written must not take the pane down with it.
   }
 }
+
+const OFFLINE_HINT = 'Trying again soon, or press r.'
 
 function fail($: Api, message: string) {
   lastError = message
@@ -554,6 +556,29 @@ export const register: Register = (on, options) => {
     // (a `<>`, which is a Box, inside a Text) blanks it too, after this returns: the pane test mounts it to catch that.
     try {
       const width = Math.max(20, e.props.bodyColumns)
+
+      // An error the pane draws: the unplugged rat when the network is gone, since nothing is wrong with Packrat or the repository.
+      const problem = (said: string) => {
+        if (!isOffline(said)) return <Text color="error" wrap="wrap">{said}</Text>
+        const beside = width >= RAT_WIDTH + 4 + OFFLINE_HINT.length
+        return (
+          <Box flexDirection="column" marginTop={1}>
+            {width >= RAT_WIDTH && UNPLUGGED_RAT.map((line, i) => (
+              <Text key={`unplugged-${i}`}>
+                <Text dimColor>{beside ? line.padEnd(RAT_WIDTH + 4) : line}</Text>
+                {beside && i === 1 && <Text bold>No internet, it seems.</Text>}
+                {beside && i === 2 && <Text dimColor>{OFFLINE_HINT}</Text>}
+              </Text>
+            ))}
+            {!beside && (
+              <Box flexDirection="column" marginTop={width >= RAT_WIDTH ? 1 : 0}>
+                <Text bold>No internet, it seems.</Text>
+                <Text dimColor wrap="wrap">{OFFLINE_HINT}</Text>
+              </Box>
+            )}
+          </Box>
+        )
+      }
       const now = await $.clock.now()
 
       if (!checkedRepo) void start($)
@@ -661,7 +686,7 @@ export const register: Register = (on, options) => {
             ))}
             {prs.length === 0 && waiting.length === 0 && <Text dimColor>{isRefreshing ? 'Reading Packrat…' : 'No deployed pull requests yet.'}</Text>}
           </Text>
-          {lastError !== null && <Text color="error" wrap="wrap">{lastError}</Text>}
+          {lastError !== null && problem(lastError)}
 
           <Box marginTop={1} />
           {waiting.map(pr => (
@@ -730,7 +755,7 @@ export const register: Register = (on, options) => {
             {issues !== null && listed.length === 0 && <Text dimColor>No unresolved issues.</Text>}
             {issues === null && <Text dimColor>{issuesError === null ? 'Reading Packrat…' : ''}</Text>}
           </Text>
-          {issuesError !== null && <Text color="error" wrap="wrap">{issuesError}</Text>}
+          {issuesError !== null && problem(issuesError)}
 
           <Box marginTop={1} />
           {listed.map(issue => {
@@ -804,7 +829,7 @@ export const register: Register = (on, options) => {
       const besideRat = width >= RAT_WIDTH + 4 + Math.max('All clear.'.length, watchingLine.length)
       const attentionBody = unconnected ? setUp : (
         <Box flexDirection="column">
-          {attentionError !== null && <Text color="error" wrap="wrap">{attentionError}</Text>}
+          {attentionError !== null && problem(attentionError)}
           {items === null && attentionError === null && <Text dimColor>Reading Packrat…</Text>}
           {items !== null && items.length === 0 && (
             <Box flexDirection="column" marginTop={1}>

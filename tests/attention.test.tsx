@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { type QueueList, attention, level, pulseFrame, pullsToRead } from '../hooks/attention'
+import { type QueueList, RAT_WIDTH, UNPLUGGED_RAT, attention, isOffline, level, pulseFrame, pullsToRead } from '../hooks/attention'
 import type { Issue, PullAnswer } from '../hooks/logic'
 
 const now = Date.parse('2026-12-06T18:00:00Z')
@@ -167,4 +167,11 @@ test('Not now sets the issue low through the CLI and takes the row out of the In
   const drawn = JSON.stringify(await pane.drawn())
   expect(drawn).not.toContain('Summaries run out of turns')
   expect(drawn).toContain('All clear.')
+})
+
+test('a lost network is told apart from Packrat refusing', () => {
+  expect(isOffline('asking https://query.packrat.sh: Get "https://query.packrat.sh/issues": dial tcp: lookup query.packrat.sh: no such host')).toBe(true)
+  expect(isOffline('error connecting to api.github.com')).toBe(true)
+  expect(isOffline('https://query.packrat.sh answered 500: no reason given')).toBe(false)
+  expect(Math.max(...UNPLUGGED_RAT.map(line => line.length))).toBe(RAT_WIDTH)
 })
