@@ -226,7 +226,7 @@ test('a pane behind another tab asks Packrat nothing, and an old pending pull re
   expect(reads).toBe(first + 1)
 })
 
-test('a repository with no app connected draws the step that sets it up, and asks Packrat one question a poll', async ($, on) => {
+test('a repository with no app connected draws the awake rat and Set up Packrat, and asks Packrat one question a poll', async ($, on) => {
   const clock = mock.clock(on, { now: deployedAt })
   mock.env(on, { HOME: '/home/dev' })
   on('session.root', async () => ({ value: '/repo' }))
@@ -244,6 +244,11 @@ test('a repository with no app connected draws the step that sets it up, and ask
   })
   on('ui.open', async () => placed)
   on('ui.panes', async () => ({ value: [{ id: 'packrat', title: 'Packrat', isShown: true, isFocused: true, isPlaced: true }] }))
+  const fills: string[] = []
+  on('prompt.fill', async (_$, e) => {
+    fills.push(e.text)
+    return { isFilled: true }
+  })
 
   await $.command.run(typed())
   await clock.settle()
@@ -252,8 +257,10 @@ test('a repository with no app connected draws the step that sets it up, and ask
     props: { title: 'Packrat', isFocused: true, bodyColumns: 80, placement: 'dock' } as never,
   })
   const drawn = JSON.stringify(await pane.drawn())
-  expect(drawn).toContain('Packrat is not set up for ')
-  expect(drawn).toContain('Ask Claude to set up Packrat in this app')
+  expect(drawn).toContain('(o.o)')
+  expect(drawn).toContain("Packrat isn't watching")
+  await (pane as unknown as Pressable).press({ key: 'set-up' })
+  expect(fills).toEqual(['Set up Packrat in this app'])
   expect(drawn).not.toContain('No deployed pull requests yet.')
   expect(drawn).not.toContain('no app is connected')
 
