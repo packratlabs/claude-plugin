@@ -21,7 +21,6 @@ import {
   fit,
   NO_CHECKS,
   NEW_CHIP,
-  tabLabel,
   rereadAfter,
   issueDetails,
   issueSummary,
@@ -43,6 +42,7 @@ import {
   verifies,
   waitingLine,
 } from './logic'
+import { type Item, type QueueList, PULSE, RAT, RAT_WIDTH, attention, level, pullsToRead, pulseFrame, snore } from './attention'
 
 type Api = Parameters<Hook<'session.start'>>[0]
 
@@ -71,9 +71,22 @@ let lastError: string | null = null
 const NOT_CONNECTED = 3
 let unconnected = false
 const openPulls = new Set<number>()
-type Tab = 'pulls' | 'issues'
-let tab: Tab = 'pulls'
-const TABS: [Tab, string][] = [['pulls', 'PR Verifications'], ['issues', 'Issues']]
+type Tab = 'attention' | 'pulls' | 'issues'
+let tab: Tab = 'attention'
+const TABS: [Tab, string][] = [['attention', 'Inbox'], ['pulls', 'PR Verifications'], ['issues', 'Issues']]
+// What needs the person, read from the session's start so the pulse beside the prompt is always current. Production
+// changes on five-minute clocks, so the pulse asks no more often than that while the pane is closed.
+const WATCH_MS = 5 * 60_000
+const ATTENTION_ISSUES = 100
+const LOOP_READS = 15
+let items: Item[] | null = null
+let attentionAt = 0
+let attentionError: string | null = null
+let isReadingAttention = false
+let watching = false
+let watchedApp: { app: string; org: string } | null = null
+const closedFixes = new Set<number>()
+let drawnFrame = ''
 let issues: IssueList | null = null
 let issuesCheckedAt = 0
 let isRefreshingIssues = false
@@ -116,6 +129,7 @@ function fail($: Api, message: string) {
 
 
 async function detectRepo($: Api) {
+  if (checkedRepo) return
   root = await $.session.root()
   const found = await $.process.run(['gh', 'repo', 'view', '--json', 'nameWithOwner', '-q', '.nameWithOwner'], { cwd: root, timeoutMs: 20_000 })
   repo = found.exitCode === 0 && found.stdout.trim() !== '' ? found.stdout.trim() : null
@@ -299,7 +313,83 @@ async function refreshIssues($: Api) {
   }
 }
 
-const refreshShown = ($: Api) => (tab === 'issues' ? refreshIssues($) : refresh($))
+async function run($: Api, argv: string[]) {
+  return $.process.run(argv, { cwd: root, timeoutMs: 30_000 }).catch((error: unknown) => ({ exitCode: -1, stdout: '', stderr: String(error) }))
+}
+
+// The same things the morning digest lists, for this repository's production app. A read that fails keeps the last
+// answer, so the pulse does not flicker to clear on a network hiccup.
+async function refreshAttention($: Api) {
+  if (repo === null || isReadingAttention) return
+  isReadingAttention = true
+  $.ui.invalidate('ui.render')
+  try {
+    const listed = await run($, [cli, 'issues', '--json', '--limit', String(ATTENTION_ISSUES), '--period', '30d'])
+    if (listed.exitCode === NOT_CONNECTED) {
+      unconnected = true
+      items = null
+      return
+    }
+    if (listed.exitCode !== 0) {
+      attentionError = `packrat issues: ${listed.stderr.trim().split('\n')[0] ?? `exit ${listed.exitCode}`}`
+      void log($, attentionError)
+      return
+    }
+    unconnected = false
+    const list = JSON.parse(listed.stdout) as IssueList
+    watchedApp = { app: list.app, org: list.org ?? '' }
+    const queued = await run($, [cli, 'queue', 'list', '--json', '--app', list.app])
+    const queue = queued.exitCode === 0 ? (JSON.parse(queued.stdout) as QueueList) : null
+    if (queue === null) void log($, `packrat queue list: ${queued.stderr.trim().split('\n')[0] ?? `exit ${queued.exitCode}`}`)
+    const numbers = pullsToRead(list.issues).slice(0, LOOP_READS)
+    const answers = await Promise.all(numbers.map(n => readPull($, n)))
+    const pulls = new Map(numbers.flatMap((n, i) => (answers[i] ? [[n, answers[i]!] as const] : [])))
+    for (const answer of pulls.values()) {
+      const fix = /^#?(\d+)$/.exec(answer.queue?.ending === 'fix' ? (answer.queue.fix ?? '').trim() : '')?.[1]
+      if (!fix || closedFixes.has(Number(fix))) continue
+      const viewed = await run($, ['gh', 'pr', 'view', fix, '--json', 'state', '-q', '.state'])
+      if (viewed.exitCode === 0 && viewed.stdout.trim() !== 'OPEN') closedFixes.add(Number(fix))
+    }
+    items = attention({ issues: list.issues, queue, pulls, closedFixes, service: list.app.split('/')[0] ?? list.app, now: await $.clock.now() })
+    attentionError = null
+    attentionAt = await $.clock.now()
+  } catch (error) {
+    attentionError = `reading what needs you failed: ${String(error)}`
+    void log($, attentionError)
+  } finally {
+    isReadingAttention = false
+    $.ui.invalidate('ui.render')
+  }
+}
+
+// Started with the session, so the pulse is there before anyone opens the pane. A directory that is not a repository
+// Packrat reads asks one question of gh and one of Packrat, and draws no pulse.
+async function watch($: Api) {
+  if (watching) return
+  watching = true
+  try {
+    cli = String(pluginOptions.cli ?? '').trim() || `${$.plugin.root}/bin/packrat`
+    site = String(pluginOptions.site ?? '').trim() || (await $.env.get('PACKRAT_URL')) || 'https://packrat.sh'
+    await detectRepo($)
+    if (repo === null) return
+    await refreshAttention($)
+    if (items === null && unconnected) return
+    $.clock.every(WATCH_MS, () => void refreshAttention($))
+    // Redraws only when the pulse's frame changes; a clear pulse never moves.
+    $.clock.every(200, async () => {
+      if (items === null) return
+      const frame = pulseFrame(level(items), await $.clock.now())
+      if (frame !== drawnFrame) {
+        drawnFrame = frame
+        $.ui.invalidate('ui.render')
+      }
+    })
+  } catch (error) {
+    void log($, `watching failed: ${String(error)}`)
+  }
+}
+
+const refreshShown = ($: Api) => (tab === 'issues' ? refreshIssues($) : tab === 'attention' ? refreshAttention($) : refresh($))
 
 // A pane behind another tab, or closed, asks Packrat nothing; it reads again when it is drawn.
 async function isShown($: Api) {
@@ -314,6 +404,7 @@ async function show($: Api, next: typeof tab) {
   tab = next
   $.ui.invalidate('ui.render')
   if (next === 'issues' && (issues === null || (await $.clock.now()) - issuesCheckedAt >= POLL_MS)) void refreshIssues($)
+  if (next === 'attention' && (items === null || (await $.clock.now()) - attentionAt >= POLL_MS)) void refreshAttention($)
 }
 
 // Run by /packrat, and by an open pane that draws after a reload (/reload-plugins or an update), which starts the
@@ -378,7 +469,8 @@ export const register: Register = (on, options) => {
 
   // Nothing runs until /packrat: a session that never opens the pane asks GitHub and Packrat nothing.
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'packrat', description: "Show how this repository's pull requests did in production, and its issues", argumentHint: '[issues]' })
+    await $.command.register({ name: 'packrat', description: 'Show your Packrat inbox, how pull requests did, and issues', argumentHint: '[inbox|pulls|issues]' })
+    void watch($)
 
     return next(e)
   })
@@ -394,16 +486,49 @@ export const register: Register = (on, options) => {
     try {
       await start($)
       if (repo === null) return { text: 'Packrat: this directory is not a GitHub repository that gh can see.' }
-      const next = /^\s*issues?\b/i.test(e.args) ? 'issues' : 'pulls'
+      const next: Tab = /^\s*issues?\b/i.test(e.args) ? 'issues' : /^\s*(pulls?|prs?)\b/i.test(e.args) ? 'pulls' : 'attention'
       await $.ui.open({ id: PANE, title: 'Packrat', focus: true })
       await show($, next)
       if (next === 'pulls') void refresh($)
+      void watch($)
 
-      return { text: `Opened ${next === 'issues' ? 'Issues' : 'PR Verifications'} for ${repo}.` }
+      return { text: `Opened ${TABS.find(([key]) => key === next)![1]} for ${repo}.` }
     } catch (error) {
       void log($, `open failed: ${String(error)}`)
       return { text: `Packrat could not open PR Verifications: ${String(error)}` }
     }
+  })
+
+  // The pulse: green and still when nothing needs you, amber and breathing when something does, red and quicker for a
+  // critical issue. Nothing at all in a repository Packrat does not read.
+  on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
+    if (items === null || unconnected) return next(e)
+    const state = level(items)
+    const pulse = PULSE[state]
+    const room = e.props.maxColumns
+    if (room < 1) return next(e)
+    const elements = $.ui.resolve(e)
+    if (!('Client' in elements)) return next(e)
+    const { Client } = elements
+    const label = room >= 'packrat'.length + 2 ? 'packrat' : ''
+    const props = { glyph: pulseFrame(state, await $.clock.now()), label, tone: pulse.tone }
+    return <Client key="pulse" module="./pulse.tsx" props={props} width={label ? label.length + 2 : 1} height={1} />
+  })
+
+  on('ui.fault', async ($, e, next) => {
+    void log($, `${e.component} client failed (${e.phase}): ${e.reason}`)
+    return next(e)
+  })
+
+  on('ui.message', async ($, e, next) => {
+    if (e.element !== 'pulse' || (e.data as { open?: boolean } | null)?.open !== true) return next(e)
+    try {
+      await $.ui.open({ id: PANE, title: 'Packrat', focus: true })
+      await show($, 'attention')
+    } catch (error) {
+      void log($, `opening from the pulse failed: ${String(error)}`)
+    }
+    return {}
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -411,11 +536,11 @@ export const register: Register = (on, options) => {
     // A throw here leaves the pane blank, so it is drawn as an error and logged instead. A tree the engine refuses
     // (a `<>`, which is a Box, inside a Text) blanks it too, after this returns: the pane test mounts it to catch that.
     try {
-      const width = Math.max(40, e.props.bodyColumns)
+      const width = Math.max(20, e.props.bodyColumns)
       const now = await $.clock.now()
 
       if (!checkedRepo) void start($)
-      const shownAt = tab === 'issues' ? issuesCheckedAt : checkedAt
+      const shownAt = tab === 'issues' ? issuesCheckedAt : tab === 'attention' ? attentionAt : checkedAt
       if (isStarted && shownAt > 0 && now - shownAt >= POLL_MS && now - caughtUpAt >= POLL_MS) {
         caughtUpAt = now
         void refreshShown($)
@@ -612,26 +737,98 @@ export const register: Register = (on, options) => {
         </Box>
       )
 
-      // Claude Code draws each tab as `N:  label `, and the row sets them and the app name two apart.
-      const app = knownApp() ?? repo ?? ''
-      const unread = { pulls: prs.filter(pr => pr.unread).length, issues: listed.filter(issue => issue.unread).length }
-      const labels = TABS.map(([key, label]) => [key, tabLabel(label, unread[key]), unread[key] > 0] as const)
-      const tabsWidth = labels.reduce((n, [, label]) => n + label.length + 5, TABS.length * 2)
+      const state = items === null ? null : level(items)
+      const pulse = state && PULSE[state]
+      const watchedUrl = (path: string) => {
+        const [service, env] = watchedApp?.app.split('/') ?? []
+        if (!watchedApp?.org || !service || !env) return null
+        return `${site.replace(/\/+$/, '')}/orgs/${watchedApp.org}/apps/${encodeURIComponent(service)}/${encodeURIComponent(env)}/${path}`
+      }
+      const fill = (text: string) => void $.prompt.fill({ text, mode: 'replace' })
+      const SEVERITY_WORD = { critical: 'critical', high: 'high' } as const
 
-      const isBusy = tab === 'issues' ? isRefreshingIssues : isRefreshing
+      const itemBlock = (item: Item) => {
+        const view = item.pull !== null && item.kind !== 'issue' ? watchedUrl(`pulls/${item.pull}`) : item.issue ? watchedUrl(`issues/${encodeURIComponent(item.issue)}`) : null
+        const lines = wrap(item.line, width - 2)
+        const shown = lines.length > 3 ? [...lines.slice(0, 2), fit(lines[2]!, width - 3).trimEnd() + '…'] : lines
+        return (
+          <Box key={`need-${item.key}`} flexDirection="column" marginBottom={1}>
+            <Text>
+              {item.severity && <Text color={item.severity === 'critical' ? 'error' : 'warning'}>▲ {SEVERITY_WORD[item.severity]}</Text>}
+              {item.severity && <Text dimColor> · </Text>}
+              <Text dimColor>{item.lead}</Text>
+            </Text>
+            <Text bold>{fit(item.title, width).trimEnd()}</Text>
+            {shown.map((line, i) => <Text key={`need-${item.key}-${i}`}><Text dimColor>│ </Text>{line}</Text>)}
+            <Box flexDirection="row" gap={1}>
+              <Text dimColor>└</Text>
+              {item.kind === 'fix' && item.fix !== null && <Button key={`review-${item.key}`} label={`Review #${item.fix}`} onPress={() => openPr(`https://github.com/${repo}/pull/${item.fix}`)} />}
+              {item.kind === 'decision' && item.paste && <Button key={`talk-${item.key}`} label="Talk it through" onPress={() => fill(item.paste!)} />}
+              {(item.kind === 'pull' || item.kind === 'issue') && item.paste && <Button key={`fixit-${item.key}`} label="Fix with Claude" onPress={() => fill(item.paste!)} />}
+              {view && <Button key={`view-${item.key}`} label="View" dimColor onPress={() => openPr(view)} />}
+            </Box>
+          </Box>
+        )
+      }
+
+      const watched = prs.filter(pr => verdict(pr.state) === 'pending').length
+      const watchingLine = watched > 0 ? `Watching ${watched} pull request${watched === 1 ? '' : 's'}.` : 'Packrat is watching.'
+      const besideRat = width >= RAT_WIDTH + 4 + Math.max('All clear.'.length, watchingLine.length)
+      const attentionBody = unconnected ? setUp : (
+        <Box flexDirection="column">
+          {attentionError !== null && <Text color="error" wrap="wrap">{attentionError}</Text>}
+          {items === null && attentionError === null && <Text dimColor>Reading Packrat…</Text>}
+          {items !== null && items.length === 0 && (
+            <Box flexDirection="column" marginTop={1}>
+              {/* Beside the rat when the pane is wide enough, under it when not, and alone when even the rat does not fit. */}
+              {width >= RAT_WIDTH && snore(now).map((row, i) => <Text key={`snore-${i}`} color="suggestion" dimColor>{row || ' '}</Text>)}
+              {width >= RAT_WIDTH && RAT.map((line, i) => (
+                <Text key={`rat-${i}`}>
+                  <Text dimColor>{besideRat ? line.padEnd(RAT_WIDTH + 4) : line}</Text>
+                  {besideRat && i === 1 && <Text bold>All clear.</Text>}
+                  {besideRat && i === 2 && <Text dimColor>{watchingLine}</Text>}
+                </Text>
+              ))}
+              {!besideRat && (
+                <Box flexDirection="column" marginTop={width >= RAT_WIDTH ? 1 : 0}>
+                  <Text bold>All clear.</Text>
+                  <Text dimColor wrap="wrap">{watchingLine}</Text>
+                </Box>
+              )}
+            </Box>
+          )}
+          {items !== null && items.length > 0 && <Box marginTop={1} />}
+          {items?.map(itemBlock)}
+        </Box>
+      )
+
+      // The pane is the Inbox. PR Verifications and Issues open with /packrat pulls and /packrat issues, and lead back.
+      const app = knownApp() ?? repo ?? ''
+      const viewName = TABS.find(([key]) => key === tab)![1]
+      const inboxCount = items && items.length > 0 ? ` (${items.length})` : ''
+      const headerWidth = tab === 'attention' ? 2 + 'Inbox'.length + inboxCount.length : 'b: ‹ Inbox'.length + 5 + viewName.length
+      const isBusy = tab === 'issues' ? isRefreshingIssues : tab === 'attention' ? isReadingAttention : isRefreshing
 
       return (
         <Box flexDirection="column">
-          <Box flexDirection="row" gap={2}>
-            {labels.map(([key, label, hasNew], i) => (
-              <Button key={`tab-${key}`} plain hotkey={String(i + 1)} onPress={() => void show($, key)}>
-                {tab === key ? <Text backgroundColor="suggestion" color="inverseText" bold> {label} </Text> : <Text dimColor={!hasNew} bold={hasNew}> {label} </Text>}
-              </Button>
-            ))}
-            <Text dimColor wrap="truncate-end">{' '.repeat(Math.max(0, width - tabsWidth - app.length))}{app}</Text>
+          <Box flexDirection="row">
+            {tab === 'attention' ? (
+              <Text>
+                {pulse ? <Text color={pulse.tone}>{pulseFrame(state!, now)} </Text> : <Text>  </Text>}
+                <Text bold>Inbox</Text>
+                <Text dimColor>{inboxCount}</Text>
+              </Text>
+            ) : (
+              <Box flexDirection="row">
+                <Button key="back" plain hotkey="b" onPress={() => void show($, 'attention')}><Text dimColor>‹ Inbox</Text></Button>
+                <Text dimColor> · </Text>
+                <Text bold>{viewName}</Text>
+              </Box>
+            )}
+            {width - headerWidth - 1 >= app.length && <Text dimColor wrap="truncate-end">{' '.repeat(width - headerWidth - app.length)}{app}</Text>}
           </Box>
           <Text dimColor>{'─'.repeat(width)}</Text>
-          {tab === 'issues' ? issuesBody : pullsBody}
+          {tab === 'issues' ? issuesBody : tab === 'attention' ? attentionBody : pullsBody}
           <Box marginTop={1} flexDirection="row" gap={1}>
             <Button key="refresh" label="Refresh" hotkey="r" onPress={() => {
               kept.clear()

@@ -27,14 +27,17 @@ export type Check = {
   new?: boolean
 }
 
-export type Deploy = { deployed_at: string; verdict: string | null }
+export type Deploy = { deployed_at: string; verdict: string | null; title?: string | null }
 
 // An issue a pull request opened, found already open, or fixes. Older servers send none.
 export type IssueLink = { id: string; link: 'opened' | 'found' | 'fixes' | 'did not fix'; status: string; fixed_by?: number; check?: string; from?: number }
 
 // analysed is false for an app Packrat does not verify, which a new app is until production reports: its first pull
 // request is verified all the same, and says so by the checks it declared.
-export type PullAnswer = { app: string; org?: string; pull: number; state: string | null; analysed?: boolean; deploys: Deploy[]; checks: Check[]; declared?: unknown[]; settled?: boolean; issues?: IssueLink[]; unread?: boolean }
+export type PullAnswer = { app: string; org?: string; pull: number; state: string | null; analysed?: boolean; deploys: Deploy[]; checks: Check[]; declared?: unknown[]; settled?: boolean; issues?: IssueLink[]; unread?: boolean; queue?: LoopRun | null }
+
+// What a loop did with a failed pull request (Loop::Ending): absent until one takes it.
+export type LoopRun = { taken_at: string; ended_at: string | null; ending: string | null; note: string | null; fix: string | null }
 
 export type Merged = { number: number; title: string; url: string; mergedAt: string }
 

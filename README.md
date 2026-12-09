@@ -9,28 +9,30 @@ aren't working. When one falls short, it opens an issue for Claude to follow up 
    adds it in the same pull request.
 2. **Packrat verifies it in production.** When the deploy that ships the pull request goes live, Packrat
    runs each check against your production data. The result is the pull request's verification:
-   **Worked**, **Worked in part**, **Did not work** or **Not verified**. You see it in the `/packrat` pane
+   **Worked**, **Worked in part**, **Did not work** or **Not verified**. You see it in the `/packrat pulls` list
    beside the chat, on the pull request's page on Packrat.sh, and in a Github comment Packrat posts on the pull
    request.
 3. **Claude follows up.** When a pull request doesn't work, Packrat opens an issue. Run `/packrat:ask` with
    the issue's ID, and Claude reads the exceptions, traces, logs and session replays behind it to find the
    cause and open a fix.
 
-Type `/packrat` to open the PR Verifications pane beside the chat. It lists the repository's recently
-deployed pull requests with their verification status:
+Type `/packrat` to open your Packrat inbox beside the chat. It lists only what in production needs you,
+and says all clear otherwise:
 
 ```
-Packrat PR Verifications · shop/production
-◐ 1 worked in part  ◷ 1 pending  ✓ 3 worked
+● Inbox (2)                                              shop/production
+────────────────────────────────────────────────────────────────────────
 
-◐ #482 Make the cart page faster
-  ✓ The cart is faster
-  ✗ The checkout total is correct
-  [ Ask ] [ View PR ]  worked in part · 14m ago
-✓ #481 Retry failed webhook deliveries
-◷ #480 Export orders as CSV
-✓ #479 Bump rack to 3.2
-✓ #478 Show shipping estimates in the cart
+▲ high · Your decision
+PR #482 Make the cart page faster
+│ The cart is faster, but checkout totals are off by the shipping cost.
+│ Keep the change and fix the total, or revert it?
+└ [Talk it through] [View]
+
+▲ high · SHOP-41
+Webhook deliveries fail after the retry change
+│ 214 deliveries failed in the last hour, all with a timeout.
+└ [Fix with Claude] [View]
 ```
 
 The plugin also lets Claude query your production data, so it can answer "why is checkout slow?" from
@@ -143,23 +145,43 @@ Everything the loop does is in a log on your computer, at `.git/packrat/loop.log
 
 The loop needs version 0.1.33 or later of the Packrat CLI, and 0.1.57 or later to work issues. Run `packrat update` to get it.
 
-## The PR Verifications pane
+## The inbox and the status indicator
 
-Type `/packrat` to open a pane that lists the repository's recently deployed pull requests and how each
-did in production. The mark before each pull request is its verification: `✓` Worked, `◐` Worked in part,
-`✗` Did not work, `◷` pending and `–` Not verified. Select one to list its checks. **Ask** puts a
-`/packrat:ask` prompt in the input for you to send, and **View PR** opens the pull request on Packrat.
+The inbox lists what needs you, as the morning digest does: open issues rated high or critical, failed
+pull requests no agent has taken whose issue is, and what a loop left for you in the last week (a fix to
+review, or a decision). Everything else stays out of it. **Fix with Claude** and **Talk it through** put a
+line in the prompt for you to send, **Review** opens a loop's fix on GitHub, and **View** opens the item on
+Packrat. When nothing needs you, the inbox says all clear and how many pull requests Packrat is watching.
 
-Press `2`, or type `/packrat issues`, for the app's open issues: its errors and the problems Packrat found
-on its own (marked `AI`), most severe first.
+Beside the prompt, a status indicator labelled `packrat` says the same at a glance, by its shape as well as
+its colour:
 
-A row that changed since you last opened it is bold and marked **new**, and each tab counts its new rows,
-as in `PR Verifications (3)`. A pull request changes when it deploys, when a check gets a result and when
-its verdict lands; an issue when it opens, changes status or gets an update. Opening a row marks it seen,
-on every machine you use, and so does opening its page on Packrat. A row you have open when it changes is seen
-already. Inside an open pull request, each check whose result is new, whether it was new when you opened the
-row or arrived while it was open, keeps its own **new** mark until you close the row. Run `packrat pr seen --all` or
-`packrat issues seen --all` to mark a whole tab seen.
+| Indicator   | Means                       |
+|-------------|-----------------------------|
+| `○ packrat` | All clear. It stays still.  |
+| `● packrat` | Something needs you. It pulses slowly. |
+| `▲ packrat` | Something critical needs you. It pulses faster. |
+
+Click it to open the inbox. The indicator shows in Claude Code's fullscreen layout, in a repository
+Packrat watches. It reads Packrat every five minutes.
+
+## Pull requests and issues
+
+Type `/packrat pulls` to list the repository's recently deployed pull requests and how each did in
+production. The mark before each pull request is its verification: `✓` Worked, `◐` Worked in part, `✗` Did
+not work, `◷` pending and `–` Not verified. Select one to list its checks. **Ask** puts a `/packrat:ask`
+prompt in the input for you to send, and **View PR** opens the pull request on Packrat.
+
+Type `/packrat issues` for the app's open issues: its errors and the problems Packrat found on its own
+(marked `AI`), most severe first. Press `b` in either list to go back to the inbox.
+
+A row that changed since you last opened it is bold and marked **new**. A pull request changes when it
+deploys, when a check gets a result and when its verdict lands; an issue when it opens, changes status or
+gets an update. Opening a row marks it seen, on every machine you use, and so does opening its page on
+Packrat. A row you have open when it changes is seen already. Inside an open pull request, each check whose
+result is new, whether it was new when you opened the row or arrived while it was open, keeps its own
+**new** mark until you close the row. Run `packrat pr seen --all` or `packrat issues seen --all` to mark a
+whole list seen.
 
 The pane needs the [GitHub CLI](https://cli.github.com) (`gh`), signed in to the repository, and a Claude
 Code version that loads plugin modules. It is built on Claude Code's plugin module API, which is in early
