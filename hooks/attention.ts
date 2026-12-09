@@ -154,6 +154,14 @@ export const AWAKE_RAT = RAT.map(line => line.replace('(-.-)', '(o.o)'))
 
 export const RAT_WIDTH = Math.max(...RAT.map(line => line.length))
 
+// Offline: its tail is the cable, and it has come out of the wall.
+export const UNPLUGGED_RAT = [...AWAKE_RAT.slice(0, 2), AWAKE_RAT[2]!.replace('(o.o)', '(o.O)'), '   `-^-\'--.__.--\'~~~=[  ]|']
+
+// What the CLI, or Go's resolver under it, says when the network is gone rather than when Packrat refused.
+const OFFLINE = /no such host|error connecting to|network is unreachable|connection refused|i\/o timeout|TLS handshake timeout|dial tcp/i
+
+export const isOffline = (said: string) => OFFLINE.test(said)
+
 const SNORES: [number, string][][] = [
   [[2, 'z']],
   [[1, 'z'], [2, 'z']],
