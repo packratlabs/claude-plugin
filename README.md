@@ -27,12 +27,12 @@ and says all clear otherwise:
 PR #482 Make the cart page faster
 │ The cart is faster, but checkout totals are off by the shipping cost.
 │ Keep the change and fix the total, or revert it?
-└ [Talk it through] [View]
+└ [Add to prompt] [Not now] [View]
 
 ▲ high · SHOP-41
 Webhook deliveries fail after the retry change
 │ 214 deliveries failed in the last hour, all with a timeout.
-└ [Fix with Claude] [View]
+└ [Fix with Claude] [Not now] [View]
 ```
 
 The plugin also lets Claude query your production data, so it can answer "why is checkout slow?" from
@@ -148,10 +148,12 @@ The loop needs version 0.1.33 or later of the Packrat CLI, and 0.1.57 or later t
 ## The inbox and the status indicator
 
 The inbox lists what needs you, as the morning digest does: open issues rated high or critical, failed
-pull requests no agent has taken whose issue is, and what a loop left for you in the last week (a fix to
-review, or a decision). Everything else stays out of it. **Fix with Claude** and **Talk it through** put a
+pull requests no agent has taken whose issue is, a fix a loop opened in the last week for you to review,
+and a decision a loop left for you on an issue rated high or critical. Everything else stays out of it. **Fix with Claude** and **Add to prompt** put a
 line in the prompt for you to send, **Review** opens a loop's fix on GitHub, and **View** opens the item on
-Packrat. When nothing needs you, the inbox says all clear and how many pull requests Packrat is watching.
+Packrat. **Not now** does what the button in a Packrat mail does: it sets the item's issue to low priority for
+your whole org, which takes it out of the inbox and the morning mail until the issue reopens. It needs
+`packrat` 0.1.60 or later. When nothing needs you, the inbox says all clear and how many pull requests Packrat is watching.
 
 Beside the prompt, a status indicator labelled `packrat` says the same at a glance, by its shape as well as
 its colour:

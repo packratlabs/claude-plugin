@@ -1,6 +1,6 @@
 // What needs the person now, worked out as the morning digest does (Morning::Brief): open issues rated high or
 // critical, failed pull requests no agent holds whose issue is, and what a loop ended and left for a person (a fix to
-// review, or a decision). Everything else stays below the surface. No `$`, so tests drive it directly.
+// review, or a decision on an issue rated high or critical). Everything else stays below the surface. No `$`, so tests drive it directly.
 
 import type { Issue, PullAnswer, Tone } from './logic'
 
@@ -25,7 +25,7 @@ export type Item = {
   lead: string
   title: string
   line: string
-  // The line "Fix with Claude" or "Talk it through" puts in the prompt, as the mail's paste box does.
+  // The line "Fix with Claude" or "Add to prompt" puts in the prompt, as the mail's paste box does.
   paste: string | null
   pull: number | null
   issue: string | null
@@ -85,15 +85,16 @@ export function attention({ issues, queue, pulls, closedFixes, service, now }: I
     const severity = severityOf(ids)
     const recent = now - Date.parse(answer.queue.ended_at) <= LOOPS_FOR_MS
     const own = open.find(issue => issue.pull === number)
+    const about = own?.id ?? ids[0] ?? null
     const title = answer.deploys[0]?.title || (own ? pullTitle(own.title) : `PR #${number}`)
     if (ending === 'fix') {
       const fix = fixNumber(answer.queue.fix)
       if (!recent || fix === null || closedFixes.has(fix)) continue
       items.push({ key: `fix-${number}`, kind: 'fix', severity, lead: 'Fix ready', title: `PR #${number} ${title}`, line: answer.queue.note ?? '', paste: null, pull: number, issue: own?.id ?? null, fix })
     } else {
-      // A decision on a pull request whose issue is rated high stays until it is made; any other, for a week.
-      if (answer.settled || (!recent && severity === null)) continue
-      items.push({ key: `decision-${number}`, kind: 'decision', severity, lead: 'Your decision', title: `PR #${number} ${title}`, line: answer.queue.note ?? '', paste: `Help me decide what to do about PR #${number} in ${service} with Packrat`, pull: number, issue: own?.id ?? null, fix: null })
+      // A decision follows its issue's rating, as every other item does, so Not now takes it out.
+      if (answer.settled || severity === null) continue
+      items.push({ key: `decision-${number}`, kind: 'decision', severity, lead: 'Your decision', title: `PR #${number} ${title}`, line: answer.queue.note ?? '', paste: `Help me decide what to do about PR #${number} in ${service} with Packrat`, pull: number, issue: about, fix: null })
     }
     ids.forEach(id => covered.add(id))
   }
