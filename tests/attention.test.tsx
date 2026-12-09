@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { type QueueList, RAT_WIDTH, UNPLUGGED_RAT, attention, isOffline, level, pulseFrame, pullsToRead } from '../hooks/attention'
+import { type QueueList, RAT_WIDTH, START_LOOP, UNPLUGGED_RAT, attention, isOffline, level, loopLine, pulseFrame, pullsToRead } from '../hooks/attention'
 import type { Issue, PullAnswer } from '../hooks/logic'
 
 const now = Date.parse('2026-12-06T18:00:00Z')
@@ -174,4 +174,72 @@ test('a lost network is told apart from Packrat refusing', () => {
   expect(isOffline('error connecting to api.github.com')).toBe(true)
   expect(isOffline('https://query.packrat.sh answered 500: no reason given')).toBe(false)
   expect(Math.max(...UNPLUGGED_RAT.map(line => line.length))).toBe(RAT_WIDTH)
+})
+
+test('the loop line says a running loop, and how to start one only when it stopped or none runs and something waits', () => {
+  expect(loopLine(undefined, 1, now)).toBe(null)
+  expect(loopLine({ kind: 'local', state: 'waiting', machine: 'derek-mbp' }, 0, now)).toEqual({ running: true, text: 'A loop on derek-mbp is waiting.', command: null })
+  expect(loopLine({ kind: 'local', state: 'working', machine: 'derek-mbp', item: 'PACKRAT-32' }, 0, now)?.text).toBe('A loop on derek-mbp is working on PACKRAT-32.')
+  expect(loopLine({ kind: 'webhook', sent_at: null }, 2, now)?.text).toBe('A cloud session starts for each item.')
+  expect(loopLine({ kind: 'none' }, 0, now)).toBe(null)
+  expect(loopLine({ kind: 'none' }, 1, now)).toEqual({ running: false, text: 'No loop is running. To start one, run this in a terminal tab of its own, in the repository:', command: START_LOOP })
+  const stopped = loopLine({ kind: 'local', state: 'stopped', machine: 'derek-mbp', seen_at: '2026-12-06T16:00:00Z' }, 1, now)
+  expect(stopped?.text).toBe('The loop on derek-mbp stopped 2 hours ago. To start it again, run this in a terminal tab of its own, in the repository:')
+  expect(START_LOOP).toBe('claude --worktree packloop "/packrat:loop"')
+})
+
+test('a waiting loop puts ↻ after packrat beside the prompt and a line beside the sleeping rat', async ($, on) => {
+  const clock = mock.clock(on, { now })
+  mock.env(on, { HOME: '/home/dev' })
+  on('session.root', async () => ({ value: '/repo' }))
+  on('process.run', async (_$, e) => {
+    const argv = e.argv.join(' ')
+    if (argv.startsWith('gh repo view')) return answer('packratlabs/packrat\n')
+    if (argv.startsWith('gh pr list')) return answer('[]')
+    if (argv.includes(' issues --json')) return answer(JSON.stringify({ app: 'packrat/production', org: 'org_abc', period: '30d', issues: [] }))
+    if (argv.includes(' queue list --json')) {
+      return answer(JSON.stringify({ app: 'packrat/production', waiting: [], taken: [], loop: { kind: 'local', state: 'waiting', machine: 'derek-mbp', seen_at: '2026-12-06T17:59:00Z' } }))
+    }
+    throw new Error(`unexpected ${argv}`)
+  })
+  on('ui.open', async () => ({ value: { isPlaced: true as const } }))
+  await $.command.run({ command: 'packrat', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 160 } })
+  await clock.settle()
+
+  const cell = JSON.stringify(await (await $.ui.mount({ plugin: 'packrat', surface: 'terminal', component: 'BesidePrompt', props: { maxColumns: 20, floatRows: 0, floatColumns: 0, isWorking: false } as never })).drawn())
+  expect(cell).toContain('"label":"packrat ↻"')
+  const pane = await $.ui.mount({ plugin: 'packrat', surface: 'terminal', component: 'Pane', requestId: 'packrat', props: { title: 'Packrat', isFocused: true, bodyColumns: 72, placement: 'dock' } as never })
+  const drawn = JSON.stringify(await pane.drawn())
+  expect(drawn).toContain('All clear')
+  expect(drawn).toContain('↻ A loop on derek-mbp is waiting.')
+  expect(drawn).not.toContain('claude --worktree')
+})
+
+test('with an item waiting and no loop, the Inbox gives the command that starts one, and the pulse has no ↻', async ($, on) => {
+  const clock = mock.clock(on, { now })
+  mock.env(on, { HOME: '/home/dev' })
+  on('session.root', async () => ({ value: '/repo' }))
+  on('process.run', async (_$, e) => {
+    const argv = e.argv.join(' ')
+    if (argv.startsWith('gh repo view')) return answer('packratlabs/packrat\n')
+    if (argv.startsWith('gh pr list')) return answer('[]')
+    if (argv.includes(' issues --json')) {
+      return answer(JSON.stringify({ app: 'packrat/production', org: 'org_abc', period: '30d', issues: [issue({ id: 'PACKRAT-32', severity: 'high', title: 'Slow flush runs' })] }))
+    }
+    if (argv.includes(' queue list --json')) {
+      return answer(JSON.stringify({ app: 'packrat/production', waiting: [{ kind: 'issue', id: 'PACKRAT-32', title: 'Slow flush runs' }], taken: [], loop: { kind: 'none' } }))
+    }
+    throw new Error(`unexpected ${argv}`)
+  })
+  on('ui.open', async () => ({ value: { isPlaced: true as const } }))
+  await $.command.run({ command: 'packrat', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 160 } })
+  await clock.settle()
+
+  const cell = JSON.stringify(await (await $.ui.mount({ plugin: 'packrat', surface: 'terminal', component: 'BesidePrompt', props: { maxColumns: 20, floatRows: 0, floatColumns: 0, isWorking: false } as never })).drawn())
+  expect(cell).toContain('"label":"packrat"')
+  const pane = await $.ui.mount({ plugin: 'packrat', surface: 'terminal', component: 'Pane', requestId: 'packrat', props: { title: 'Packrat', isFocused: true, bodyColumns: 72, placement: 'dock' } as never })
+  const drawn = JSON.stringify(await pane.drawn())
+  expect(drawn).toContain('Slow flush runs')
+  expect(drawn).toContain('No loop is running.')
+  expect(drawn).toContain('claude --worktree packloop \\"/packrat:loop\\"')
 })

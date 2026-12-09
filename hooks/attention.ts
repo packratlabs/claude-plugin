@@ -12,7 +12,47 @@ export type QueueItem = {
   failed_checks: { expected?: string | null; instead?: string | null; outcome?: string | null }[] | null
 }
 
-export type QueueList = { app: string; waiting: QueueItem[] | null; taken: QueueItem[] | null }
+// What works the queue (GET /queue's `loop`): the webhook, a /packrat:loop session on a computer, or none. Absent from a
+// CLI or API older than it.
+export type Loop = {
+  kind: 'webhook' | 'local' | 'none'
+  state?: 'waiting' | 'working' | 'stopped'
+  machine?: string | null
+  item?: string | null
+  seen_at?: string | null
+  sent_at?: string | null
+}
+
+export type QueueList = { app: string; waiting: QueueItem[] | null; taken: QueueItem[] | null; loop?: Loop | null }
+
+// The one command that starts a loop, in a terminal tab of its own, in the repository.
+export const START_LOOP = 'claude --worktree packloop "/packrat:loop"'
+
+// What the Inbox says of the loop: one line while one runs, or how to start one when it stopped or none runs and
+// something waits for it. Null says nothing.
+export type LoopLine = { running: boolean; text: string; command: string | null }
+
+export function loopLine(loop: Loop | null | undefined, waiting: number, now: number): LoopLine | null {
+  if (!loop) return null
+  const on = loop.machine ? ` on ${loop.machine}` : ''
+  if (loop.kind === 'webhook') return { running: true, text: 'A cloud session starts for each item.', command: null }
+  if (loop.kind === 'local' && loop.state === 'working' && loop.item) return { running: true, text: `A loop${on} is working on ${loop.item}.`, command: null }
+  if (loop.kind === 'local' && loop.state === 'waiting') return { running: true, text: `A loop${on} is waiting.`, command: null }
+  if (waiting === 0) return null
+  const start = 'run this in a terminal tab of its own, in the repository:'
+  if (loop.kind === 'local' && loop.seen_at) {
+    return { running: false, text: `The loop${on} stopped ${ago(now - Date.parse(loop.seen_at))}. To start it again, ${start}`, command: START_LOOP }
+  }
+  return { running: false, text: `No loop is running. To start one, ${start}`, command: START_LOOP }
+}
+
+function ago(ms: number) {
+  const minutes = Math.floor(ms / 60_000)
+  const say = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'} ago`
+  if (minutes < 60) return say(Math.max(minutes, 1), 'minute')
+  if (minutes < 48 * 60) return say(Math.floor(minutes / 60), 'hour')
+  return say(Math.floor(minutes / (24 * 60)), 'day')
+}
 
 export type Severity = 'critical' | 'high' | null
 export type Kind = 'fix' | 'decision' | 'pull' | 'issue'
