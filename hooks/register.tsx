@@ -851,7 +851,8 @@ export const register: Register = (on, options) => {
         <Box flexDirection="column">
           {attentionError !== null && problem(attentionError)}
           {items === null && attentionError === null && <Text dimColor>Reading Packrat…</Text>}
-          {items !== null && items.length === 0 && (
+          {/* The last answer is kept through a failed refresh, and "All clear" is what that refresh could not say. */}
+          {items !== null && items.length === 0 && attentionError === null && (
             <Box flexDirection="column" marginTop={1}>
               {/* Beside the rat when the pane is wide enough, under it when not, and alone when even the rat does not fit. */}
               {width >= RAT_WIDTH && snore(now).map((row, i) => <Text key={`snore-${i}`} color="suggestion" dimColor>{row || ' '}</Text>)}

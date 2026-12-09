@@ -243,3 +243,35 @@ test('with an item waiting and no loop, the Inbox gives the command that starts 
   expect(drawn).toContain('No loop is running.')
   expect(drawn).toContain('claude --worktree packloop \\"/packrat:loop\\"')
 })
+
+test('a refresh that finds no network draws only the unplugged rat, not the last all clear beneath it', async ($, on) => {
+  const clock = mock.clock(on, { now })
+  mock.env(on, { HOME: '/home/dev' })
+  let offline = false
+  on('session.root', async () => ({ value: '/repo' }))
+  on('process.run', async (_$, e) => {
+    const argv = e.argv.join(' ')
+    if (argv.startsWith('gh repo view')) return answer('packratlabs/packrat\n')
+    if (argv.startsWith('gh pr list')) return answer('[]')
+    if (argv.includes(' issues --json') && offline) {
+      return { value: { exitCode: 1, stdout: '', stderr: 'dial tcp: lookup query.packrat.sh: no such host', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
+    if (argv.includes(' issues --json')) return answer(JSON.stringify({ app: 'packrat/production', org: 'org_abc', period: '30d', issues: [] }))
+    if (argv.includes(' queue list --json')) return answer(JSON.stringify({ app: 'packrat/production', waiting: [], taken: [] }))
+    throw new Error(`unexpected ${argv}`)
+  })
+  on('ui.open', async () => ({ value: { isPlaced: true as const } }))
+  await $.command.run({ command: 'packrat', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 160 } })
+  await clock.settle()
+
+  const pane = await $.ui.mount({ plugin: 'packrat', surface: 'terminal', component: 'Pane', requestId: 'packrat', props: { title: 'Packrat', isFocused: true, bodyColumns: 72, placement: 'dock' } as never })
+  expect(JSON.stringify(await pane.drawn())).toContain('All clear')
+
+  offline = true
+  await clock.advance(2 * 60_000)
+  await pane.drawn()
+  await clock.settle()
+  const drawn = JSON.stringify(await pane.drawn())
+  expect(drawn).toContain('No internet, it seems.')
+  expect(drawn).not.toContain('All clear')
+})
