@@ -85,7 +85,7 @@ test('the pulse beside the prompt is a solid packrat dot, opens the pane when cl
   await $.command.run({ command: 'packrat', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 160 } })
   await clock.settle()
 
-  const beside = await $.ui.mount({ plugin: 'packrat', surface: 'terminal', component: 'BesidePrompt', props: { maxColumns: 30, floatRows: 0, floatColumns: 0, isWorking: false } as never })
+  const beside = await $.ui.mount({ plugin: 'packrat', surface: 'terminal', component: 'BesidePrompt', props: { maxColumns: 30, floatRows: 4, floatColumns: 80, isWorking: false } as never })
   const cell = JSON.stringify(await beside.drawn())
   expect(cell).toContain('"glyph":"●"')
   expect(cell).toContain('"label":"packrat"')
@@ -117,7 +117,7 @@ test('with nothing to do the pulse is a still green dot and the pane says all cl
   await $.command.run({ command: 'packrat', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 160 } })
   await clock.settle()
 
-  const cell = JSON.stringify(await (await $.ui.mount({ plugin: 'packrat', surface: 'terminal', component: 'BesidePrompt', props: { maxColumns: 20, floatRows: 0, floatColumns: 0, isWorking: false } as never })).drawn())
+  const cell = JSON.stringify(await (await $.ui.mount({ plugin: 'packrat', surface: 'terminal', component: 'BesidePrompt', props: { maxColumns: 20, floatRows: 4, floatColumns: 80, isWorking: false } as never })).drawn())
   expect(cell).toContain('success')
   expect(cell).toContain('packrat')
   expect(cell).toContain('"glyph":"○"')
@@ -206,7 +206,7 @@ test('a waiting loop puts ↻ after packrat beside the prompt and a line beside 
   await $.command.run({ command: 'packrat', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 160 } })
   await clock.settle()
 
-  const cell = JSON.stringify(await (await $.ui.mount({ plugin: 'packrat', surface: 'terminal', component: 'BesidePrompt', props: { maxColumns: 20, floatRows: 0, floatColumns: 0, isWorking: false } as never })).drawn())
+  const cell = JSON.stringify(await (await $.ui.mount({ plugin: 'packrat', surface: 'terminal', component: 'BesidePrompt', props: { maxColumns: 20, floatRows: 4, floatColumns: 80, isWorking: false } as never })).drawn())
   expect(cell).toContain('"label":"packrat ↻"')
   const pane = await $.ui.mount({ plugin: 'packrat', surface: 'terminal', component: 'Pane', requestId: 'packrat', props: { title: 'Packrat', isFocused: true, bodyColumns: 72, placement: 'dock' } as never })
   const drawn = JSON.stringify(await pane.drawn())
@@ -235,7 +235,7 @@ test('with an item waiting and no loop, the Inbox gives the command that starts 
   await $.command.run({ command: 'packrat', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 160 } })
   await clock.settle()
 
-  const cell = JSON.stringify(await (await $.ui.mount({ plugin: 'packrat', surface: 'terminal', component: 'BesidePrompt', props: { maxColumns: 20, floatRows: 0, floatColumns: 0, isWorking: false } as never })).drawn())
+  const cell = JSON.stringify(await (await $.ui.mount({ plugin: 'packrat', surface: 'terminal', component: 'BesidePrompt', props: { maxColumns: 20, floatRows: 4, floatColumns: 80, isWorking: false } as never })).drawn())
   expect(cell).toContain('"label":"packrat"')
   const pane = await $.ui.mount({ plugin: 'packrat', surface: 'terminal', component: 'Pane', requestId: 'packrat', props: { title: 'Packrat', isFocused: true, bodyColumns: 72, placement: 'dock' } as never })
   const drawn = JSON.stringify(await pane.drawn())
