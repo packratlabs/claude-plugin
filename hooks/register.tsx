@@ -527,15 +527,23 @@ export const register: Register = (on, options) => {
     if (items === null || unconnected) return next(e)
     const state = level(items)
     const pulse = PULSE[state]
-    const room = e.props.maxColumns
-    if (room < 1) return next(e)
+    const reach = e.props.floatColumns
+    if (reach < 1) return next(e)
     const elements = $.ui.resolve(e)
     if (!('Client' in elements)) return next(e)
-    const { Client } = elements
+    const { Box, Client } = elements
     const name = loopShown?.running ? 'packrat ↻' : 'packrat'
-    const label = room >= name.length + 2 ? name : room >= 'packrat'.length + 2 ? 'packrat' : ''
+    const label = reach >= name.length + 2 ? name : reach >= 'packrat'.length + 2 ? 'packrat' : ''
+    const width = label ? label.length + 2 : 1
     const props = { glyph: pulseFrame(state, await $.clock.now()), label, tone: pulse.tone }
-    return <Client key="pulse" module="./pulse.tsx" props={props} width={label ? label.length + 2 : 1} height={1} />
+    // A cell narrows the prompt over its whole height, so the pulse floats out of an empty one onto the footer row.
+    return (
+      <Box width={0} height={1}>
+        <Box position="absolute" right={0} top={0} width={width} height={1}>
+          <Client key="pulse" module="./pulse.tsx" props={props} width={width} height={1} />
+        </Box>
+      </Box>
+    )
   })
 
   on('ui.fault', async ($, e, next) => {
