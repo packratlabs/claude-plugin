@@ -73,20 +73,27 @@ loop's, which works the queue with no one watching.
    the numbers you measured, and the change; name the pull request it follows, and add `Fixes <ID>` for each of
    its unresolved issues. Do not merge it.
 
-When the user decides nothing needs fixing, archive the issue with their reason (`packrat issues archive`,
-below). Packrat has no command yet that excuses a pull request's failed check: say so, and archive the pull
-request's issue, which `packrat pr show` names, if the user asks.
+When the user decides nothing needs fixing, record their decision with their reason, in one plain sentence:
+
+- The change did what it was for and a pull request's check expected the wrong thing: excuse the check with
+  `packrat check excuse <chk_…> --reason "<why>"`. The pull request's verdict is worked out again.
+- The check measured the wrong thing: replace it with `packrat check replace <chk_…> --reason "<why>"` and the
+  fields to change. Run `packrat help check replace` first, and run the new SQL once with `packrat sql`.
+- An issue needs no fix: archive it with `packrat issues archive` (below).
+
+If `check excuse` is not a command, the CLI is older than 0.1.64: ask the user to run `! packrat update`.
 
 ## Resolving and archiving
 
-When the user asks you to resolve, archive or reopen an issue, or to archive a pull request's
-verification, run one of:
+When the user asks you to resolve, archive or reopen an issue, to archive a pull request's
+verification, or to excuse a pull request's failed check, run one of:
 
 ```bash
 packrat issues resolve <ID> --reason "<why>"
 packrat issues archive <ID> --reason "<why>"
 packrat issues reopen <ID>
 packrat pr archive <number or URL> --reason "<why>"
+packrat check excuse <chk_…> --reason "<why>"
 ```
 
 Give a reason whenever the conversation says why, in one plain sentence: for example, the check
