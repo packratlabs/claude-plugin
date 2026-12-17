@@ -78,6 +78,7 @@ Claude uses the plugin when your request is about production. You don't need to 
 | A pasted Packrat link                          | Reads the page and summarizes it.                                                 |
 | "Why is checkout slow?"                        | Queries your exceptions, traces and logs with `packrat sql`.                      |
 | "Look into SHOP-41." or `/packrat:ask SHOP-41` | Reads the issue and the data behind it, finds the cause and proposes a fix.       |
+| "Fix PR #482 in shop with Packrat."            | Asks any question a loop left open, then fixes it on a new branch.                |
 | "SHOP-12 is fixed by the last deploy."         | Resolves the issue with `packrat issues resolve`, with your reason.               |
 
 ## Pull request checks

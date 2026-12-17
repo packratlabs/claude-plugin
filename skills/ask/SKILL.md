@@ -1,6 +1,6 @@
 ---
 name: ask
-description: Read production data from Packrat. Use when the user asks how a pull request performed in production (a PR number such as "PR 482" or a GitHub PR URL), names a Packrat issue by its ID (such as "SHOP-41"), pastes a packrat.sh or query.packrat.sh link or a line from a Packrat email, asks a question about production (slow requests, errors, incidents, user sessions), or wants something verified in production at a later time.
+description: Read production data from Packrat. Use when the user asks how a pull request performed in production (a PR number such as "PR 482" or a GitHub PR URL), names a Packrat issue by its ID (such as "SHOP-41"), asks you to fix or decide what to do about a pull request that failed in production or a Packrat issue (such as "Fix PR #482 in shop with Packrat", "Fix SHOP-41 with Packrat" or "Help me decide what to do about PR #482 in shop with Packrat"), pastes a packrat.sh or query.packrat.sh link or a line from a Packrat email, asks a question about production (slow requests, errors, incidents, user sessions), or wants something verified in production at a later time.
 argument-hint: "<PR number or URL, issue ID, Packrat link, or question>"
 allowed-tools: Bash(packrat:*)
 ---
@@ -49,6 +49,33 @@ packrat issues show <ID>
 It prints the issue's status, severity, counts and summary, and for an error its latest exception with the
 in-app frames. A request that is only an issue ID asks what is going on with it: summarize the issue, then
 stop and let the user decide what to do next. Do not change code unless the user asks.
+
+## Fixing a pull request or an issue
+
+A request such as "Fix PR #482 in shop with Packrat" or "Fix SHOP-41 with Packrat" asks you to fix that one item in
+this session, in the checkout the user is in. It needs no worktree and no `packrat queue claim`: those are the
+loop's, which works the queue with no one watching.
+
+1. **Read the item in full.** Run `packrat pr show <number>` or `packrat issues show <ID>`, then
+   `packrat check show <id>` for each failed check.
+2. **Read how an agent ended it before.** `packrat pr show` has a Queue section when a loop has ended the pull
+   request. A note that says a human is needed asks the user a question. Ask it, with the choices the note
+   names and the numbers behind them, and wait for the answer before you change code. A request to help decide
+   about an item starts here.
+3. **Look for a fix that already exists.** Run `git fetch origin`, and search open pull requests and the commits
+   merged since the deploy for the pull request's number, its issue IDs and the code its evidence names.
+4. **Measure before you believe the evidence.** Confirm the cause with `packrat sql`. Read code from the default
+   branch on `origin`.
+5. **Fix it on a branch of its own.** If the checkout has uncommitted changes, ask the user before you switch.
+   Cut the branch from the default branch on `origin`, make the smallest change that fixes the cause, and write a
+   test that fails without it. Draft the pull request's checks with the `packrat:checks` skill, and restate the
+   failed check, with the same numbers, as one of them. In the description, say what failed, the cause with
+   the numbers you measured, and the change; name the pull request it follows, and add `Fixes <ID>` for each of
+   its unresolved issues. Do not merge it.
+
+When the user decides nothing needs fixing, archive the issue with their reason (`packrat issues archive`,
+below). Packrat has no command yet that excuses a pull request's failed check: say so, and archive the pull
+request's issue, which `packrat pr show` names, if the user asks.
 
 ## Resolving and archiving
 
