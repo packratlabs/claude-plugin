@@ -1,6 +1,6 @@
 ---
 name: loop
-description: Work the pull requests that failed a production check and the urgent issues in Packrat's queue, one after another, each to a fix or another ending. Use when the user runs /packrat:loop, starts a Packrat loop session, or asks you to work the failed pull requests or issues in Packrat's queue.
+description: Work the pull requests that failed a production check and the urgent issues in Packrat's queue, one after another, each to a fix or another ending, in a worktree of its own. Use when the user runs /packrat:loop, starts a Packrat loop session, or asks you to work through Packrat's queue. Not for a request to fix or decide one pull request or issue, such as "Fix PR #482 in shop with Packrat" or "Fix SHOP-41 with Packrat": the ask skill does that in the session the user is in.
 argument-hint: "[pull request numbers or issue IDs, to work those and stop]"
 ---
 
@@ -59,7 +59,10 @@ session is the exception: the user started it as a loop.
 ## Take an item
 
 With pull request numbers or issue IDs in the request, claim each in order with
-`packrat queue claim <number or ID> --json`, and stop after the last.
+`packrat queue claim <number or ID> --json`, and stop after the last. If Packrat answers that an item is not in the
+queue, run `packrat pr show <number>` or `packrat issues show <ID>` and tell the user why: a loop may have ended it
+already, and an ending of human needed asks them a question. They can then ask for it in an ordinary session, with
+"Fix PR #<number> with Packrat" or "Fix <ID> with Packrat".
 
 Otherwise claim the next item. Run this as a background command, and wait until it exits:
 
