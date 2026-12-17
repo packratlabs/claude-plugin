@@ -94,7 +94,7 @@ Pick the goal the change serves, from the whole diff. Most changes serve a goal 
 - **`target`** is a condition over that row, such as `value >= 0.75`. A `value` of 1 or less reads as a percent.
 - A measure production cannot read yet has no `sql`; its **`add`** says what to record, such as a span attribute.
 
-Keep it with `packrat goals add` (`packrat help goals` says how it takes the JSON). Packrat runs
+Keep it with `packrat goals add --file goal.json` (`-` reads the JSON from stdin). Packrat runs
 each measure's SQL once and refuses one that does not return one row with `value` and `seen`. Tell the user in your
 summary that you added a goal, with its name and measures, so they can change or drop it.
 
