@@ -1,8 +1,8 @@
 {
   "name": "packrat",
-  "version": "0.4.48",
+  "version": "0.4.49",
   "types": "./types/index.d.ts",
-  "description": "Query your Packrat data, declare the checks that verify each pull request, and see how pull requests did in production in a pane beside the chat.",
+  "description": "Query your Packrat data, declare the checks that verify each pull request, and see how pull requests and goals did in production in a pane beside the chat.",
   "author": {
     "name": "Packrat Labs",
     "url": "https://packrat.sh"

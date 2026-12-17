@@ -42,6 +42,7 @@ import {
   verifies,
   waitingLine,
 } from './logic'
+import { type Goal, type GoalList, type GoalPull, type Measure, KIND_WIDTH, kindName, outcomeMark, pullTally, shownGoals, shownValue, sparkline, targetText, trendMark, weekOf, worstMeasure } from './goals'
 import { type Item, type LoopLine, type QueueList, AWAKE_RAT, PULSE, RAT, RAT_WIDTH, UNPLUGGED_RAT, attention, isOffline, level, loopLine, pullsToRead, pulseFrame, snore } from './attention'
 
 type Api = Parameters<Hook<'session.start'>>[0]
@@ -71,9 +72,9 @@ let lastError: string | null = null
 const NOT_CONNECTED = 3
 let unconnected = false
 const openPulls = new Set<number>()
-type Tab = 'attention' | 'pulls' | 'issues'
+type Tab = 'attention' | 'pulls' | 'issues' | 'goals'
 let tab: Tab = 'attention'
-const TABS: [Tab, string][] = [['attention', 'Inbox'], ['pulls', 'PR Verifications'], ['issues', 'Issues']]
+const TABS: [Tab, string][] = [['attention', 'Inbox'], ['pulls', 'PR Verifications'], ['issues', 'Issues'], ['goals', 'Goals']]
 // What needs the person, read from the session's start so the pulse beside the prompt is always current. Production
 // changes on five-minute clocks, so the pulse asks no more often than that while the pane is closed.
 const WATCH_MS = 5 * 60_000
@@ -96,6 +97,18 @@ let issuesError: string | null = null
 let pulling: Promise<void> | null = null
 let caughtUpAt = 0
 const openIssues = new Set<string>()
+let goals: GoalList | null = null
+let goalsCheckedAt = 0
+let isRefreshingGoals = false
+let goalsError: string | null = null
+// A goal in focus is open until the person closes it; any other is closed until they open it.
+const openGoals = new Set<string>()
+const closedGoals = new Set<string>()
+// The goal the person last opened or closed, whose pull requests p lists.
+let selectedGoal: string | null = null
+let pullsOf: string | null = null
+const goalPulls = new Map<string, GoalPull[]>()
+const GOAL_PULLS_SHOWN = 8
 // The checks of an open pull request whose results were new when it was opened or arrived while it was open, so their
 // chips stay until it is closed.
 const freshChecks = new Map<number, Set<string>>()
@@ -317,6 +330,51 @@ async function refreshIssues($: Api) {
   }
 }
 
+// The app's goals, for the Goals view. Asked for the Inbox's app when it is known, which is the production app goals
+// belong to.
+async function refreshGoals($: Api) {
+  if (repo === null || isRefreshingGoals) return
+  isRefreshingGoals = true
+  $.ui.invalidate('ui.render')
+  try {
+    const app = watchedApp?.app ?? knownApp()
+    const listed = await run($, [cli, 'goals', 'list', '--json', ...(app ? ['--app', app] : [])])
+    unconnected = listed.exitCode === NOT_CONNECTED
+    if (unconnected) {
+      goals = null
+      goalsError = null
+      return
+    }
+    if (listed.exitCode !== 0) {
+      const said = listed.stderr.trim().split('\n')[0] ?? `exit ${listed.exitCode}`
+      goalsError = said.includes('is not a packrat command') ? 'This packrat CLI is too old to list goals. Run packrat update.' : `packrat goals list: ${said}`
+      void log($, goalsError)
+      return
+    }
+    goals = JSON.parse(listed.stdout) as GoalList
+    goalsError = null
+    goalsCheckedAt = await $.clock.now()
+    if (pullsOf !== null) void readGoalPulls($, pullsOf)
+  } catch (error) {
+    goalsError = `goals refresh failed: ${String(error)}`
+    void log($, goalsError)
+  } finally {
+    isRefreshingGoals = false
+    $.ui.invalidate('ui.render')
+  }
+}
+
+async function readGoalPulls($: Api, key: string) {
+  const shown = await run($, [cli, 'goals', 'show', key, '--json', ...(goals?.app ? ['--app', goals.app] : [])])
+  if (shown.exitCode !== 0) {
+    goalsError = `packrat goals show ${key}: ${shown.stderr.trim().split('\n')[0] ?? `exit ${shown.exitCode}`}`
+    void log($, goalsError)
+  } else {
+    goalPulls.set(key, (JSON.parse(shown.stdout) as Goal).pulls ?? [])
+  }
+  $.ui.invalidate('ui.render')
+}
+
 async function run($: Api, argv: string[]) {
   return $.process.run(argv, { cwd: root, timeoutMs: 30_000 }).catch((error: unknown) => ({ exitCode: -1, stdout: '', stderr: String(error) }))
 }
@@ -411,7 +469,7 @@ async function watch($: Api) {
   }
 }
 
-const refreshShown = ($: Api) => (tab === 'issues' ? refreshIssues($) : tab === 'attention' ? refreshAttention($) : refresh($))
+const refreshShown = ($: Api) => (tab === 'issues' ? refreshIssues($) : tab === 'attention' ? refreshAttention($) : tab === 'goals' ? refreshGoals($) : refresh($))
 
 // A pane behind another tab, or closed, asks Packrat nothing; it reads again when it is drawn.
 async function isShown($: Api) {
@@ -427,6 +485,7 @@ async function show($: Api, next: typeof tab) {
   $.ui.invalidate('ui.render')
   if (next === 'issues' && (issues === null || (await $.clock.now()) - issuesCheckedAt >= POLL_MS)) void refreshIssues($)
   if (next === 'attention' && (items === null || (await $.clock.now()) - attentionAt >= POLL_MS)) void refreshAttention($)
+  if (next === 'goals' && (goals === null || (await $.clock.now()) - goalsCheckedAt >= POLL_MS)) void refreshGoals($)
 }
 
 // Run by /packrat, and by an open pane that draws after a reload (/reload-plugins or an update), which starts the
@@ -491,7 +550,7 @@ export const register: Register = (on, options) => {
 
   // Nothing runs until /packrat: a session that never opens the pane asks GitHub and Packrat nothing.
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'packrat', description: 'Show your Packrat inbox, how pull requests did, and issues', argumentHint: '[inbox|pulls|issues]' })
+    await $.command.register({ name: 'packrat', description: 'Show your Packrat inbox, how pull requests did, issues and goals', argumentHint: '[inbox|pulls|issues|goals]' })
     void watch($)
 
     return next(e)
@@ -508,7 +567,7 @@ export const register: Register = (on, options) => {
     try {
       await start($)
       if (repo === null) return { text: 'Packrat: this directory is not a GitHub repository that gh can see.' }
-      const next: Tab = /^\s*issues?\b/i.test(e.args) ? 'issues' : /^\s*(pulls?|prs?)\b/i.test(e.args) ? 'pulls' : 'attention'
+      const next: Tab = /^\s*issues?\b/i.test(e.args) ? 'issues' : /^\s*(pulls?|prs?)\b/i.test(e.args) ? 'pulls' : /^\s*goals?\b/i.test(e.args) ? 'goals' : 'attention'
       await $.ui.open({ id: PANE, title: 'Packrat', focus: true })
       await show($, next)
       if (next === 'pulls') void refresh($)
@@ -594,7 +653,7 @@ export const register: Register = (on, options) => {
       const now = await $.clock.now()
 
       if (!checkedRepo) void start($)
-      const shownAt = tab === 'issues' ? issuesCheckedAt : tab === 'attention' ? attentionAt : checkedAt
+      const shownAt = tab === 'issues' ? issuesCheckedAt : tab === 'attention' ? attentionAt : tab === 'goals' ? goalsCheckedAt : checkedAt
       if (isStarted && shownAt > 0 && now - shownAt >= POLL_MS && now - caughtUpAt >= POLL_MS) {
         caughtUpAt = now
         void refreshShown($)
@@ -887,17 +946,161 @@ export const register: Register = (on, options) => {
         </Box>
       )
 
+      const shownGoalList = goals ? shownGoals(goals) : []
+      const isGoalOpen = (goal: Goal) => openGoals.has(goal.goal) || (goal.focus && !closedGoals.has(goal.goal))
+      const toggleGoal = (goal: Goal) => {
+        selectedGoal = goal.goal
+        if (isGoalOpen(goal)) {
+          openGoals.delete(goal.goal)
+          closedGoals.add(goal.goal)
+        } else {
+          openGoals.add(goal.goal)
+          closedGoals.delete(goal.goal)
+        }
+        $.ui.invalidate('ui.render')
+      }
+      // p lists the pull requests of the goal last opened or closed, or of the first goal, and closes the list again.
+      const listGoalPulls = () => {
+        const key = selectedGoal ?? shownGoalList[0]?.goal
+        const goal = shownGoalList.find(each => each.goal === key)
+        if (!goal) return
+        selectedGoal = goal.goal
+        if (pullsOf === goal.goal) pullsOf = null
+        else {
+          pullsOf = goal.goal
+          openGoals.add(goal.goal)
+          closedGoals.delete(goal.goal)
+          void readGoalPulls($, goal.goal)
+        }
+        $.ui.invalidate('ui.render')
+      }
+
+      const targetWidth = (goal: Goal) => Math.max(0, ...goal.measures.map(measure => targetText(measure.target).length))
+      const sparkWidth = (goal: Goal) => Math.max(0, ...goal.measures.map(measure => measure.weeks.length))
+      const tallyWidth = Math.max(0, ...shownGoalList.map(goal => pullTally(goal).length))
+      const measureLine = (goal: Goal, measure: Measure) => (rail: string) => {
+        const mark = trendMark(measure)
+        const lead = `${kindName(measure.kind).padEnd(KIND_WIDTH + 1)}`
+        const spark = sparkline(measure.weeks).padEnd(sparkWidth(goal))
+        const value = shownValue(measure.latest).padStart(5)
+        const target = targetText(measure.target).padEnd(targetWidth(goal))
+        const said = `${mark.glyph} ${mark.word}`
+        const used = 4 + lead.length + spark.length + 1 + value.length + 2 + target.length + 2 + said.length
+        const add = measure.trend === 'unread' && measure.add ? fit(`add: ${measure.add}`, Math.max(0, width - used - 2)).trimEnd() : ''
+        return (
+          <Text key={`measure-${measure.id}`}>
+            <Text dimColor>  {rail} </Text>{lead}<Text color={mark.tone}>{spark}</Text> {value}  <Text dimColor>{target}</Text>  <Text color={mark.tone}>{said}</Text>
+            {add && <Text dimColor>  {add}</Text>}
+          </Text>
+        )
+      }
+      const pullTail = (pull: GoalPull) => `${pull.measure ? `${pull.measure} · ` : ''}${outcomeMark(pull).word}`
+      const pullLine = (tailWidth: number) => (pull: GoalPull) => (rail: string) => {
+        const mark = outcomeMark(pull)
+        const tail = pullTail(pull).padEnd(tailWidth)
+        const room = Math.max(10, width - 8 - String(pull.number).length - tail.length - 2)
+        return (
+          <Box key={`goal-pull-${pull.number}`} flexDirection="row">
+            <Text dimColor>  {rail} </Text>
+            <Button key={`goal-pull-${pull.number}`} plain onPress={() => ask(pull.number)}>
+              <Text color={mark.tone}>{mark.glyph}</Text> #{pull.number} {fit(pull.title, room)} <Text dimColor>{tail}</Text>
+            </Button>
+          </Box>
+        )
+      }
+      const goalLines = (goal: Goal) => {
+        const lines: ((rail: string) => JSX.Element)[] = goal.measures.map(measure => measureLine(goal, measure))
+        if (goal.measures.length === 0) lines.push(rail => <Text key={`no-measures-${goal.goal}`} dimColor>  {rail} No measures yet.</Text>)
+        if (pullsOf === goal.goal) {
+          const pulls = goalPulls.get(goal.goal)
+          if (pulls === undefined) lines.push(rail => <Text key={`goal-pulls-${goal.goal}`} dimColor>  {rail} Reading pull requests…</Text>)
+          else if (pulls.length === 0) lines.push(rail => <Text key={`goal-pulls-${goal.goal}`} dimColor>  {rail} No pull requests yet.</Text>)
+          else {
+            const shown = pulls.slice(0, GOAL_PULLS_SHOWN)
+            lines.push(...shown.map(pullLine(Math.max(...shown.map(pull => pullTail(pull).length)))))
+            const more = pulls.length - GOAL_PULLS_SHOWN
+            if (more > 0) lines.push(rail => <Text key={`goal-pulls-more-${goal.goal}`} dimColor>  {rail} {more} more · packrat goals show {goal.goal}</Text>)
+          }
+        }
+        if (goal.decision_rule) lines.push(rail => <Text key={`rule-${goal.goal}`} dimColor>  {rail} {fit(`Rule: ${goal.decision_rule}`, Math.max(10, width - 4)).trimEnd()}</Text>)
+        return lines.map((line, i) => line(i === lines.length - 1 ? '└' : '│'))
+      }
+      // What a goal's row says after its pull requests: in focus, and for a closed one how its worst measure goes.
+      const goalState = (goal: Goal) => {
+        const worst = isGoalOpen(goal) ? null : worstMeasure(goal)
+        const mark = worst && trendMark(worst)
+        const said = goal.status === 'met' ? '✓ met' : goal.status === 'dropped' ? 'dropped' : mark ? `${mark.glyph} ${mark.word}` : ''
+        return { mark, said, focus: goal.focus ? '◆ focus' : '' }
+      }
+      const stateWidth = Math.max(0, ...shownGoalList.map(goal => [goalState(goal).focus, goalState(goal).said].filter(Boolean).join('  ').length))
+      const goalBlock = (goal: Goal) => {
+        const isOpen = isGoalOpen(goal)
+        const tally = pullTally(goal).padStart(tallyWidth)
+        const { mark, said, focus } = goalState(goal)
+        const room = Math.max(10, width - 2 - tally.length - 2 - (stateWidth ? stateWidth + 2 : 0))
+        const quiet = goal.status !== 'active'
+        return (
+          <Box key={`goal-row-${goal.goal}`} flexDirection="column" marginBottom={isOpen ? 1 : 0}>
+            <Button key={`goal-${goal.goal}`} plain onPress={() => toggleGoal(goal)}>
+              <Text color={selectedGoal === goal.goal ? 'suggestion' : 'subtle'}>{isOpen ? '▾' : '▸'}</Text> <Text bold={isOpen} dimColor={quiet}>{fit(goal.name, room)}</Text> <Text dimColor>{tally}</Text>
+              {focus && <Text color="warning">  {focus}</Text>}
+              {said && <Text color={goal.status === 'met' ? 'success' : mark && !quiet ? mark.tone : 'subtle'}>  {said}</Text>}
+            </Button>
+            {isOpen && goalLines(goal)}
+          </Box>
+        )
+      }
+      const upkeep = goals?.upkeep
+
+      const goalsBody = unconnected ? setUp : (
+        <Box flexDirection="column">
+          {goalsError !== null && problem(goalsError)}
+          {goals === null && goalsError === null && <Text dimColor>Reading Packrat…</Text>}
+          {goals !== null && shownGoalList.length === 0 && (
+            <Box flexDirection="column" marginTop={1}>
+              <Text bold>No goals yet.</Text>
+              <Text dimColor wrap="wrap">The next pull request's checks will propose one, or add one with packrat goals add.</Text>
+            </Box>
+          )}
+          {shownGoalList.length > 0 && <Box marginTop={1} />}
+          {shownGoalList.map(goalBlock)}
+          {upkeep && upkeep.pull_count > 0 && <Text dimColor>  Upkeep · {pullTally(upkeep)}</Text>}
+          {shownGoalList.length > 0 && (
+            <Box marginTop={1} flexDirection="row" gap={2}>
+              <Text dimColor>↵ open goal</Text>
+              <Button key="goal-pulls" plain hotkey="p" onPress={listGoalPulls}><Text dimColor>its pull requests</Text></Button>
+            </Box>
+          )}
+        </Box>
+      )
+
       // The pane is the Inbox. PR Verifications and Issues open with /packrat pulls and /packrat issues, and lead back.
       const app = knownApp() ?? repo ?? ''
       const viewName = TABS.find(([key]) => key === tab)![1]
       const inboxCount = items && items.length > 0 ? ` (${items.length})` : ''
       const headerWidth = tab === 'attention' ? 2 + 'Inbox'.length + inboxCount.length : 'b: ‹ Inbox'.length + 5 + viewName.length
-      const isBusy = tab === 'issues' ? isRefreshingIssues : tab === 'attention' ? isReadingAttention : isRefreshing
+      const back = <Button key="back" plain hotkey="b" onPress={() => void show($, 'attention')}><Text dimColor>‹ Inbox</Text></Button>
+      // The Goals view says which week its measures run to, and puts the way back on the right.
+      const week = ` · week of ${weekOf(now)}`
+      const goalsApp = ` · ${goals?.app ?? app}`
+      const goalsTitle = 2 + 'Goals'.length + goalsApp.length + week.length + 1 + 'b: ‹ Inbox'.length <= width ? goalsApp + week : week
+      const goalsHeaderWidth = 2 + 'Goals'.length + goalsTitle.length
+      const isBusy = tab === 'issues' ? isRefreshingIssues : tab === 'attention' ? isReadingAttention : tab === 'goals' ? isRefreshingGoals : isRefreshing
 
       return (
         <Box flexDirection="column">
           <Box flexDirection="row">
-            {tab === 'attention' ? (
+            {tab === 'goals' ? (
+              <Box flexDirection="row">
+                <Text>
+                  <Text>○ </Text>
+                  <Text bold>Goals</Text>
+                  <Text dimColor>{goalsTitle}</Text>
+                </Text>
+                {width - goalsHeaderWidth - 'b: ‹ Inbox'.length >= 1 && <Text>{' '.repeat(width - goalsHeaderWidth - 'b: ‹ Inbox'.length)}</Text>}
+                {back}
+              </Box>
+            ) : tab === 'attention' ? (
               <Text>
                 {pulse ? <Text color={pulse.tone}>{pulseFrame(state!, now)} </Text> : <Text>  </Text>}
                 <Text bold>Inbox</Text>
@@ -905,15 +1108,15 @@ export const register: Register = (on, options) => {
               </Text>
             ) : (
               <Box flexDirection="row">
-                <Button key="back" plain hotkey="b" onPress={() => void show($, 'attention')}><Text dimColor>‹ Inbox</Text></Button>
+                {back}
                 <Text dimColor> · </Text>
                 <Text bold>{viewName}</Text>
               </Box>
             )}
-            {width - headerWidth - 1 >= app.length && <Text dimColor wrap="truncate-end">{' '.repeat(width - headerWidth - app.length)}{app}</Text>}
+            {tab !== 'goals' && width - headerWidth - 1 >= app.length && <Text dimColor wrap="truncate-end">{' '.repeat(width - headerWidth - app.length)}{app}</Text>}
           </Box>
           <Text dimColor>{'─'.repeat(width)}</Text>
-          {tab === 'issues' ? issuesBody : tab === 'attention' ? attentionBody : pullsBody}
+          {tab === 'issues' ? issuesBody : tab === 'attention' ? attentionBody : tab === 'goals' ? goalsBody : pullsBody}
           {!unconnected && (
             <Box marginTop={1} flexDirection="row" gap={1}>
               <Button key="refresh" label="Refresh" hotkey="r" onPress={() => {

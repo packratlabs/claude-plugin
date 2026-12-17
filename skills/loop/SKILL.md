@@ -141,7 +141,8 @@ or the check was wrong.
   that it fails.
 - Run only the test files that cover the change, and only if the worktree was set up.
 - Draft the pull request's checks with the `packrat:checks` skill. Restate the failed check, or the issue's
-  check, as one of them, with the same numbers, so the fix is judged by what failed. You are in a worktree, so keep the draft with
+  check, as one of them, with the same numbers, so the fix is judged by what failed. A fix for a pull request names
+  that pull request's goal (`goal` in `packrat pr show <number> --json`). You are in a worktree, so keep the draft with
   `packrat pr checks draft --file <your draft>`, on the fix's branch, then validate it with
   `packrat pr checks set --dry-run --file <the path it printed>`.
 - If a write, a hook or a command is refused, do not find another way around it. End the item as

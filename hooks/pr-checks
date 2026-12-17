@@ -87,7 +87,7 @@ deny() {
   exit 0
 }
 
-shape='a JSON list of checks, [{"title": "what it verifies", "claim": "what must be true in production", "sql": "one statement returning one row with a seen column", "pass_when": "matched >= 1"}], with fail_when, min_seen, window and at_end as the packrat:checks skill says, or {"none": "why production cannot show this change"}'
+shape='a JSON object naming the goal the change serves (packrat goals list --json) and its checks, {"goal": "the goal'"'"'s key", "measure": "reach, success, return or guardrail", "outcome": "the measure, a number and a date in one sentence", "checks": [{"title": "what it verifies", "claim": "what must be true in production", "sql": "one statement returning one row with a seen column", "pass_when": "matched >= 1"}]}, with fail_when, min_seen, window and at_end as the packrat:checks skill says; "goal": {"none": "why"} for a change that serves no user-facing goal; or {"none": "why production cannot show this change"}'
 
 if [ "$event" = "PreToolUse" ]; then
   if [ -f "$draft" ]; then
