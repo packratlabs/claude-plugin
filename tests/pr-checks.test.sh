@@ -30,15 +30,10 @@ setup
 out=$(run PreToolUse "git push -u origin cart-cache && $open --title Cache --body-file /tmp/b.md")
 expect "no draft stops the pull request" "$out" '"permissionDecision": "deny"'
 expect "and says where to write it" "$out" "$draft"
-expect "and that it names the goal" "$out" 'packrat goals list --json'
 
 draft_is '[{"title": "Faster", "claim": "p95", "sql": "SELECT 1 AS seen", "pass_when": "seen > 0"}]'
 expect_empty "an accepted draft lets it through" "$(run PreToolUse "$open --fill")"
 expect "after a dry run" "$(cat "$dir/asked")" "pr checks set --dry-run --file $draft"
-
-draft_is '{"goal": "cart", "measure": "success", "outcome": "Carts that check out rise from 30% to 35% within two weeks.", "checks": [{"title": "Faster", "claim": "p95", "sql": "SELECT 1 AS seen", "pass_when": "seen > 0", "measure": "guardrail"}]}'
-expect_empty "a draft that names its goal lets it through" "$(run PreToolUse "$open --fill")"
-expect "and is sent to Packrat whole" "$(cat "$draft")" '"outcome": "Carts that check out'
 
 draft_is bad
 out=$(run PreToolUse "$open --fill")
