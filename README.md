@@ -85,10 +85,7 @@ Claude uses the plugin when your request is about production. You don't need to 
 
 The plugin changes one thing about how Claude works: before it opens a pull request, Claude drafts the
 checks for the branch. Each check says what the change should do in production, the telemetry SQL that shows it, and when to
-look. The draft also names the app's goal the change serves and its outcome: one sentence with the measure to move, a
-number and a date, such as "Searchers who click a result rise from 67% to 75% within two weeks." Checks say whether the
-change works; the outcome says whether it mattered. When no goal fits, Claude proposes one and adds it with
-`packrat goals add`. The `packrat:checks` skill tells Claude how to write them.
+look. The `packrat:checks` skill tells Claude how to write them.
 
 The plugin sees a pull request opened with `gh pr create`, with `gh api` posting to
 `repos/<owner>/<repo>/pulls` (how a Claude Code cloud session opens one, since its `gh` cannot use GitHub's
@@ -181,14 +178,7 @@ not work, `◷` pending and `–` Not verified. Select one to list its checks. *
 prompt in the input for you to send, and **View PR** opens the pull request on Packrat.
 
 Type `/packrat issues` for the app's open issues: its errors and the problems Packrat found on its own
-(marked `AI`), most severe first. Press `b` in any of these views to go back to the inbox.
-
-Type `/packrat goals` for the app's goals and how each is going. A goal a pull request went live for in the last
-two weeks is open and marked `◆ focus`, with a row for each of its measures: a sparkline of its weeks, its latest
-value, its target and how it is going, `▲` moving, `✕` flat or away, `✓` met, or `?` unread with what to record so
-Packrat can read it. Press Enter on a goal to open or close it, and `p` to list the pull requests made for it, each
-with whether its outcome `▲` moved, `✕` didn't move, `?` can't tell, or `…` is still waiting. Goals need `packrat`
-with `packrat goals`; run `packrat update` to get it.
+(marked `AI`), most severe first. Press `b` in either list to go back to the inbox.
 
 A row that changed since you last opened it is bold and marked **new**. A pull request changes when it
 deploys, when a check gets a result and when its verdict lands; an issue when it opens, changes status or
