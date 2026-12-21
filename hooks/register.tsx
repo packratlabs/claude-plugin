@@ -554,6 +554,10 @@ export const register: Register = (on, options) => {
   on('ui.message', async ($, e, next) => {
     if (e.element !== 'pulse' || (e.data as { open?: boolean } | null)?.open !== true) return next(e)
     try {
+      if ((await $.ui.panes()).some(pane => pane.id === PANE && pane.isShown)) {
+        await $.ui.close({ id: PANE })
+        return {}
+      }
       await $.ui.open({ id: PANE, title: 'Packrat', focus: true })
       await show($, 'attention')
     } catch (error) {

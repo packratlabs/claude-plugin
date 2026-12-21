@@ -167,7 +167,7 @@ its colour:
 | `● packrat` | Something needs you. It pulses slowly. |
 | `▲ packrat` | Something critical needs you. It pulses faster. |
 
-Click it to open the inbox. The indicator shows in Claude Code's fullscreen layout, in a repository
+Click it to open the inbox, and click it again to close it. The indicator shows in Claude Code's fullscreen layout, in a repository
 Packrat watches. It reads Packrat every five minutes.
 
 ## Pull requests and issues

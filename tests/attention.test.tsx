@@ -63,9 +63,13 @@ test('each state has its own shape, and only a state that needs you moves', asyn
 
 const answer = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
 
-test('the pulse beside the prompt is a solid packrat dot, opens the pane when clicked, for a high issue, and the pane lists only it', async ($, on) => {
+test('the pulse beside the prompt is a solid packrat dot, toggles the pane when clicked, for a high issue, and the pane lists only it', async ($, on) => {
   const opened: string[] = []
-  on('ui.open', async (_, e) => (opened.push(e.id), { value: { isPlaced: true as const } }))
+  const closed: string[] = []
+  let isShown = false
+  on('ui.open', async (_, e) => (opened.push(e.id), (isShown = true), { value: { isPlaced: true as const } }))
+  on('ui.close', async (_, e) => (closed.push(e.id), (isShown = false), { value: undefined }))
+  on('ui.panes', async () => ({ value: isShown ? [{ id: 'packrat', title: 'Packrat', isShown, isFocused: isShown, isPlaced: true }] : [] }))
   const clock = mock.clock(on, { now })
   mock.env(on, { HOME: '/home/dev' })
   on('session.root', async () => ({ value: '/repo' }))
@@ -91,6 +95,9 @@ test('the pulse beside the prompt is a solid packrat dot, opens the pane when cl
   expect(cell).toContain('"label":"packrat"')
   expect(cell).toContain('warning')
   opened.length = 0
+  await beside.pointer({ type: 'down', x: 0, y: 0, button: 'left' })
+  expect(closed).toEqual(['packrat'])
+  expect(opened).toEqual([])
   await beside.pointer({ type: 'down', x: 0, y: 0, button: 'left' })
   expect(opened).toEqual(['packrat'])
 
